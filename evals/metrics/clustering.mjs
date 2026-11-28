@@ -84,6 +84,7 @@ export function cosineDistance(a, b) {
  */
 export function pairwiseDistanceMatrix(vectors) {
   const n = vectors.length;
+  if (n > 0 && vectors[0] instanceof DistanceRef) return distanceRefMatrix(vectors);
   const D = Array.from({ length: n }, () => new Array(n).fill(0));
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
@@ -93,6 +94,82 @@ export function pairwiseDistanceMatrix(vectors) {
     }
   }
   return D;
+}
+
+// ── Committed-data path (issue #187) ─────────────────────────────────────
+// The committed Study 1 stores under data/ drop the embedding vectors
+// (`result.pool`, ~98% of the bytes) and keep instead the exact pairwise
+// cosine-distance matrix in condensed form (`result.poolDistances`). Every
+// clustering decision below reads ONLY that matrix, so distinct_k and the
+// rarefied distinct_k recomputed from it are bit-identical to the numbers
+// computed from the vectors: the stored doubles ARE the doubles
+// cosineDistance() produced, and JSON round-trips a double exactly.
+//
+// A DistanceRef stands in for one embedded vector: it is item `i` of a pool
+// whose distances are `matrix`. Pools of DistanceRefs go through the same
+// subsampling (rarefaction.mjs) as pools of vectors, because subsampling
+// only indexes and copies items.
+
+/** One pool member, by index into a shared full distance matrix. */
+export class DistanceRef {
+  /** @param {number[][]} matrix full n x n distance matrix; @param {number} i */
+  constructor(matrix, i) {
+    this.matrix = matrix;
+    this.i = i;
+  }
+}
+
+/**
+ * Condensed (upper-triangle, row-major, i < j) cosine-distance vector for a
+ * pool of embedded vectors: the form stored as `result.poolDistances.d`.
+ *
+ * @param {number[][]} vectors
+ * @returns {{ n: number, d: number[] }}
+ */
+export function condensedDistances(vectors) {
+  const n = vectors.length;
+  const d = [];
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) d.push(cosineDistance(vectors[i], vectors[j]));
+  }
+  return { n, d };
+}
+
+/**
+ * Rebuild a pool of DistanceRefs from a condensed distance record, so the
+ * pool can be passed anywhere a pool of vectors is accepted.
+ *
+ * @param {{ n: number, d: number[] }} rec
+ * @returns {DistanceRef[]}
+ */
+export function poolFromDistances(rec) {
+  if (!rec || !Number.isInteger(rec.n) || rec.n <= 0 || !Array.isArray(rec.d)) {
+    throw new Error("poolFromDistances: expected {n: positive integer, d: number[]}");
+  }
+  const { n, d } = rec;
+  if (d.length !== (n * (n - 1)) / 2) {
+    throw new Error(`poolFromDistances: n=${n} needs ${(n * (n - 1)) / 2} distances, got ${d.length}`);
+  }
+  const M = Array.from({ length: n }, () => new Array(n).fill(0));
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      M[i][j] = d[k];
+      M[j][i] = d[k];
+      k++;
+    }
+  }
+  return Array.from({ length: n }, (_, i) => new DistanceRef(M, i));
+}
+
+function distanceRefMatrix(refs) {
+  const matrix = refs[0].matrix;
+  for (const r of refs) {
+    if (!(r instanceof DistanceRef) || r.matrix !== matrix) {
+      throw new Error("pairwiseDistanceMatrix: a pool must be all vectors or all DistanceRefs from one matrix");
+    }
+  }
+  return refs.map((a) => refs.map((b) => matrix[a.i][b.i]));
 }
 
 /**

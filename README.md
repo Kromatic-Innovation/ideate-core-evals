@@ -58,6 +58,10 @@ A passing Phase 0 is validity evidence for the embedding *pipeline*, not evidenc
 
 Scaffold. The accounting and manifest layers are implemented and tested; Phase 0 has been run (above); the rest of the runner, metrics, judge, and analysis are tracked as issues.
 
+## Data
+
+The local results stores (`results*/`) are the harness's working copies and are gitignored, apart from `results-pilot/`. The publishable artifacts are under [`data/`](data/): Study 1 Stages 1a, 1b (re-run) and 1c, one `cells.jsonl` per stage with a `README.md` saying what was removed and how to re-run the analysis. [`scripts/strip-store.mjs`](scripts/strip-store.mjs) converts a store into that form and back.
+
 ## Development
 
 ```bash

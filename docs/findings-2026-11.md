@@ -27,12 +27,14 @@ The hermetic test suite runs on `MockProvider` (`evals/harness/provider.mjs`) an
 | B (16 cells), D (3 failed) | Phase 2a smoke | Real provider calls | `results-pilot/` | Yes. All 58 cost rows are `billing_mode: api`. D's 3 cells all failed. Stale `configHash` and superseded (App. E item 8), so **not a finding.** |
 | `S1-*`, 8 arms (Stage 1a) | App. F | Real provider calls | `data/study1-stage1a/cells.jsonl` (956 records), `docs/study1-stage1a-cells.csv` | Yes. 8 arms × 24 cells, 955 completed, 1 failed. All 765 cost rows are `billing_mode: api`, with per-model token counts. |
 | `S1B-*`, 3 arms (Stage 1b, first run) | App. I | Real provider calls | `docs/study1-stage1b-cells.csv` (per-cell metrics only; the raw store is not committed) | Arm means read from `docs/status-2026-09-09.md`. Superseded by the re-run. |
-| `S1B-*`, 3 arms (Stage 1b **re-run**, the reportable one) | App. J, App. K | Real provider calls, per `docs/status-2026-09-09b.md` (431/432 cells, $93.85) | **None.** `results-study1b-r2` is gitignored | Brief only. Cannot be re-derived from the repo. |
-| `S1C-*`, 3 arms (Stage 1c) | App. L, App. M | Real provider calls, per `docs/status-2026-09-09c.md` | **None.** `results-study1c` is not committed (App. R item 2 confirms) | Brief only. Cannot be re-derived from the repo. |
+| `S1B-*`, 3 arms (Stage 1b **re-run**, the reportable one) | App. J, App. K | Real provider calls, per `docs/status-2026-09-09b.md` (431/432 cells, $93.85) | `data/study1-stage1b-r2/cells.jsonl` (2155 records; added 2026-11-28, #187) | Yes, as of 2026-11-28: `stage1b.mjs` on the committed file reproduces the brief's contrasts exactly. |
+| `S1C-*`, 3 arms (Stage 1c) | App. L, App. M | Real provider calls, per `docs/status-2026-09-09c.md` | `data/study1-stage1c/cells.jsonl` (2324 records; added 2026-11-28, #187) | Yes, as of 2026-11-28: `stage1c.mjs` on the committed file reproduces the brief's contrasts exactly. |
 | §5.1 judge gate and the Stage 1c quality read | App. N items 9, 11, 12 | Real provider calls ($0.577 and $0.98) | None | Appendix only. |
 | Phase 0 negative controls | §4.4, README | Real (live Voyage embeddings), per the README | None (`results/` is gitignored) | README only. |
 
 **What this means for the write-up.** No mocked or fixture result is reported as a finding. The real provenance gap is **reproducibility**: the two headline results (Stage 1b re-run, Stage 1c) and the judge gate have no committed data. Their numbers can be checked against the analysis scripts (`evals/analysis/stage1b.mjs`, `evals/analysis/stage1c.mjs`) only on the machine that holds the stores.
+
+**Update, 2026-11-28 (#187).** Both headline stores are now committed under `data/`, with the embedding vectors replaced by their exact pairwise distance matrices (see each directory's `README.md`). Re-run from the committed files, both stage scripts reproduce the contrasts above exactly. The judge gate (App. N) still has no committed data.
 
 ## 2. Results compared with the pre-registration
 
@@ -164,4 +166,4 @@ These are recorded for #185, not decided here.
 
 - **Is the registered grid still owed?** Three options: run it (§3.2); run Study 2 only, which answers "which model" without panel confounds; or close H1–H5 formally in a final dated appendix. If the last, the write-up must say the registered study was **replaced**, not completed.
 - **Is the Study 1 verdict enough to stop?** The verdict: differentiation is the whole game; panels do not pay on distinctness; rich personas trade feasibility for originality. If the narrowing stage is the product's real value claim (#133), nothing collected so far tests it.
-- **Commit the Stage 1b re-run and Stage 1c stores?** If they were committed, stripped of embedding vectors as Stage 1a's was (`status-2026-09-08.md`, "Store handling"), anyone could check the two headline results rather than only the operator.
+- **Commit the Stage 1b re-run and Stage 1c stores?** If they were committed, stripped of embedding vectors as Stage 1a's was (`status-2026-09-08.md`, "Store handling"), anyone could check the two headline results rather than only the operator. *Decided 2026-11-28 and done in #187: committed under `data/`.*
