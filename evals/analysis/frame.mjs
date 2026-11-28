@@ -64,6 +64,7 @@
 import { priceRows } from "../../lib/price.mjs";
 import { configHash as computeConfigHash } from "../../lib/manifest.mjs";
 import { isStudyCellKey } from "./storeConfig.mjs";
+import { poolFromDistances } from "../metrics/clustering.mjs";
 
 /**
  * Thrown by buildFrame() when an arm level has ZERO completed rows (every
@@ -291,7 +292,13 @@ export function buildFrame(store, opts = {}) {
     };
 
     if (poolField) {
-      const pool = getPath(body.result, poolField);
+      // A committed data/ store (issue #187) keeps the exact pairwise distance
+      // matrix instead of the vectors; clustering reads only that matrix, so
+      // a pool rebuilt from it yields the identical distinct_k.
+      let pool = getPath(body.result, poolField);
+      if (pool === undefined && body.result.poolDistances !== undefined) {
+        pool = poolFromDistances(body.result.poolDistances);
+      }
       if (pool !== undefined && (!Array.isArray(pool) || pool.length === 0)) {
         throw new Error(
           `buildFrame: completed cell '${entry.key}' has an invalid ${poolField} — expected a non-empty array ` +
