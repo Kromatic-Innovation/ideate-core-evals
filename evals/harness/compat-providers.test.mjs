@@ -127,7 +127,7 @@ for (const c of CASES) {
       assert.match(body.messages[0].content, /bus stop/);
       assert.ok(body.max_completion_tokens >= 2048);
       for (const banned of ["temperature", "top_p", "top_k"]) assert.equal(banned in body, false, `${banned} must be force-stripped (§3.3)`);
-      for (const u of calls.map((x) => x.url)) assert.ok(!u.includes("api.openai.com"), "never calls OpenAI's host");
+      for (const u of calls.map((x) => x.url)) assert.notEqual(new URL(u).hostname, "api.openai.com", "never calls OpenAI's host");
     });
 
     test("reply parsing: the reply's ideas become the cell's candidate pool", async () => {
