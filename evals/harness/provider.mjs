@@ -1118,21 +1118,7 @@ export class AnthropicBatchProvider {
     // failure, so a partially-completed cell still reports what it consumed
     // (spec: "Return tokens even on failure").
     const tokensByModel = {};
-    const addUsage = (model, usage) => {
-      if (!model || !usage) return;
-      const row = (tokensByModel[model] = tokensByModel[model] || {
-        input_tokens: 0,
-        output_tokens: 0,
-      });
-      row.input_tokens += usage.input_tokens || 0;
-      row.output_tokens += usage.output_tokens || 0;
-      if (usage.cache_read_input_tokens) {
-        row.cache_read_input_tokens = (row.cache_read_input_tokens || 0) + usage.cache_read_input_tokens;
-      }
-      if (usage.cache_creation_input_tokens) {
-        row.cache_creation_input_tokens = (row.cache_creation_input_tokens || 0) + usage.cache_creation_input_tokens;
-      }
-    };
+    const addUsage = (model, usage) => this.accumulateUsage(tokensByModel, model, usage);
 
     // Classification signals threaded through `complete()` calls, read after
     // ideateCore settles (or throws) to pick the most specific FAILURE_KINDS
@@ -1324,6 +1310,37 @@ export class AnthropicBatchProvider {
       text: extractAnthropicText(json),
       diagnostics,
     });
+  }
+
+  /**
+   * Fold one reply's Anthropic `usage` into a cell's `tokens_by_model` map.
+   * Public (issue #190) so RoutingProvider can meter a mixed-lab cell with
+   * each lab's own accounting rule; #generate uses the same method.
+   */
+  accumulateUsage(tokensByModel, model, usage) {
+    if (!model || !usage) return;
+    const row = (tokensByModel[model] = tokensByModel[model] || {
+      input_tokens: 0,
+      output_tokens: 0,
+    });
+    row.input_tokens += usage.input_tokens || 0;
+    row.output_tokens += usage.output_tokens || 0;
+    if (usage.cache_read_input_tokens) {
+      row.cache_read_input_tokens = (row.cache_read_input_tokens || 0) + usage.cache_read_input_tokens;
+    }
+    if (usage.cache_creation_input_tokens) {
+      row.cache_creation_input_tokens = (row.cache_creation_input_tokens || 0) + usage.cache_creation_input_tokens;
+    }
+  }
+
+  /**
+   * One synchronous request, metered into `ctx` -- the single-mode path
+   * exposed for RoutingProvider (issue #190). `ctx` is
+   * `{ addUsage, classification, diagnostics, cellMaxTokens }`, exactly the
+   * shape #generate builds. Never throws for a transport failure.
+   */
+  completeSingleRequest(req, ctx) {
+    return this.#completeSingle(req, ctx);
   }
 
   // ── batch mode: buffer this call; flush the whole round as one batch ─────
@@ -2567,14 +2584,7 @@ export class OpenAIBatchProvider {
     const { agents, maxRounds, sharing } = resolveIdeateAgents(arm, this.armsConfig);
     const rounds = buildIdeateRounds(maxRounds, sharing);
     const tokensByModel = {};
-    const addUsage = (model, usage) => {
-      if (!model || !usage) return;
-      const row = (tokensByModel[model] = tokensByModel[model] || { input_tokens: 0, output_tokens: 0 });
-      // OpenAI reports prompt_tokens / completion_tokens; map to the ledger's
-      // input_tokens / output_tokens shape (lib/accounting.mjs costRow).
-      row.input_tokens += usage.prompt_tokens || usage.input_tokens || 0;
-      row.output_tokens += this.usageOutputFromTotal ? billedOutputTokens(usage) : usage.completion_tokens || usage.output_tokens || 0;
-    };
+    const addUsage = (model, usage) => this.accumulateUsage(tokensByModel, model, usage);
     // `abandoned` (issue #92) -- mirrored from the Anthropic path above.
     const classification = { transportError: false, rateLimited: false, timedOut: false, abandoned: [] };
     // Issue #93, mirrored from the Anthropic path above -- same diagnostics,
@@ -2690,6 +2700,23 @@ export class OpenAIBatchProvider {
       text: extractOpenAIText(json),
       diagnostics,
     });
+  }
+
+  /** Fold one reply's OpenAI-shaped `usage` into `tokens_by_model`. Public for
+   *  RoutingProvider (issue #190); #generate uses the same method. */
+  accumulateUsage(tokensByModel, model, usage) {
+    if (!model || !usage) return;
+    const row = (tokensByModel[model] = tokensByModel[model] || { input_tokens: 0, output_tokens: 0 });
+    // OpenAI reports prompt_tokens / completion_tokens; map to the ledger's
+    // input_tokens / output_tokens shape (lib/accounting.mjs costRow).
+    row.input_tokens += usage.prompt_tokens || usage.input_tokens || 0;
+    row.output_tokens += this.usageOutputFromTotal ? billedOutputTokens(usage) : usage.completion_tokens || usage.output_tokens || 0;
+  }
+
+  /** One synchronous request, metered into `ctx` (issue #190) -- see
+   *  AnthropicBatchProvider#completeSingleRequest. */
+  completeSingleRequest(req, ctx) {
+    return this.#completeSingle(req, ctx);
   }
 
   /** Surrender an in-flight OpenAI batch at the poll ceiling (issue #92).
@@ -3162,6 +3189,163 @@ export class XAIProvider extends OpenAIBatchProvider {
       supportsBatch: false,
       usageOutputFromTotal: true,
     });
+  }
+}
+
+// ── RoutingProvider: one cell, several labs (issue #190) ────────────────────
+//
+// Every provider above owns a WHOLE cell: it runs ideate-core and sends every
+// agent's request to its own vendor. That is why a cross-provider arm (G,
+// and Study 1d's S1D-PANEL4 / S1D-POOL4) could never run: the Anthropic
+// adapter would have posted `gpt-*`, `gemini-*` and `grok-*` model ids to the
+// Anthropic API. RoutingProvider closes that gap without a second copy of any
+// transport:
+//
+//   * A cell whose slots all belong to ONE provider is delegated whole to that
+//     provider's own generate(), so every existing arm keeps its exact path
+//     (batch mode, resume, the barrier batcher) byte for byte.
+//   * A cell whose slots span providers runs ideate-core here, and routes each
+//     `complete(req)` by `providerOf(req.model)` to that lab's
+//     `completeSingleRequest`, metering each reply with that lab's own
+//     `accumulateUsage`. One `tokens_by_model` map comes back, so the runner
+//     prices each model at its own rate and charges each to its own
+//     provider bucket (lib/price.mjs priceRowByProvider).
+//   * A MIXED cell is synchronous only. Two of the four labs have no batch
+//     path here (GeminiProvider / XAIProvider), and the runner stamps ONE
+//     pricing regime on a cell's cost row, so a mixed cell under batch mode
+//     would price its synchronous calls at a discount they never received.
+//     It refuses batch mode before any call; run with --no-batch.
+//   * Each lab's key is checked before the engine starts. A missing key fails
+//     the cell as a classified harness_error naming the variable -- never a
+//     partial pool assembled from the labs whose keys happened to be set.
+export class RoutingProvider {
+  /**
+   * @param {object} opts
+   *   @param {Object<string, object>} opts.providers  keyed by providerOf()'s
+   *     bucket ("anthropic" | "openai" | "gemini" | "xai"); each must expose
+   *     generate / completeSingleRequest / accumulateUsage / apiKey.
+   *   @param {Function} opts.providerOf   model id -> bucket (lib/price.mjs's).
+   *   @param {Array}    [opts.corpus]
+   *   @param {object}   [opts.armsConfig]
+   *   @param {Function} [opts.ideateImpl]
+   *   @param {(msg:string)=>void} [opts.logger]
+   */
+  constructor({
+    providers = {},
+    providerOf,
+    corpus = [],
+    armsConfig,
+    ideateImpl = async (...a) => (await import("ideate-core")).ideateCore(...a),
+    logger = (msg) => console.error(msg),
+  } = {}) {
+    if (typeof providerOf !== "function") throw new Error("RoutingProvider: providerOf is required");
+    this.providers = providers;
+    this.providerOf = providerOf;
+    this.corpus = corpus;
+    this.armsConfig = armsConfig;
+    this.ideateImpl = ideateImpl;
+    this.logger = logger;
+  }
+
+  // The CLI configures its batch knobs on the Anthropic leg (the only one a
+  // single-provider Anthropic arm uses); exposed read-only so a caller can
+  // inspect what was wired without reaching into `providers`.
+  get maxPollMs() { return this.providers.anthropic && this.providers.anthropic.maxPollMs; }
+  get batchWindowMs() { return this.providers.anthropic && this.providers.anthropic.batchWindowMs; }
+  get resume() { return this.providers.anthropic && this.providers.anthropic.resume; }
+  get cancelOnAbandon() { return this.providers.anthropic && this.providers.anthropic.cancelOnAbandon; }
+
+  /** The provider buckets this arm's slots need, in slot order, de-duplicated. */
+  providersFor(arm) {
+    const out = [];
+    for (const slot of (arm && arm.slots) || []) {
+      const p = this.providerOf(slot.model);
+      if (!out.includes(p)) out.push(p);
+    }
+    return out;
+  }
+
+  async generate(cell, arm, opts = {}) {
+    const fail = (detail) => ({ terminalState: "failed", failureKind: "harness_error", detail, tokens: { tokens_by_model: {} } });
+    let needed;
+    try {
+      needed = this.providersFor(arm);
+    } catch (err) {
+      return fail(`RoutingProvider: ${err && err.message}`);
+    }
+    const missing = needed.filter((p) => !this.providers[p]);
+    if (missing.length) return fail(`RoutingProvider: no provider wired for '${missing.join("', '")}' (arm '${cell && cell.armId}')`);
+    if (needed.length === 1) return this.providers[needed[0]].generate(cell, arm, opts);
+
+    const mode = (opts && opts.mode) || "batch";
+    if (mode !== "single") {
+      return fail(
+        `RoutingProvider: arm '${cell && cell.armId}' spans ${needed.join("+")}, and a mixed-lab cell runs synchronously only ` +
+          `(gemini/xai have no batch path, and one cost row carries one pricing regime) -- rerun with --no-batch`,
+      );
+    }
+    for (const p of needed) {
+      const prov = this.providers[p];
+      if (!prov.apiKey) {
+        return fail(`RoutingProvider: no apiKey for provider '${p}' (${prov.apiKeyEnv || "its key variable"} unset) -- refusing to start a mixed-lab cell with a lab missing`);
+      }
+    }
+    const brief = this.corpus.find((b) => b.id === cell.briefId);
+    if (!brief) return fail(`RoutingProvider: no corpus brief found for briefId '${cell.briefId}'`);
+
+    const { agents, maxRounds, sharing } = resolveIdeateAgents(arm, this.armsConfig);
+    const rounds = buildIdeateRounds(maxRounds, sharing);
+    const tokensByModel = {};
+    const classification = { transportError: false, rateLimited: false, timedOut: false, abandoned: [] };
+    const diagnostics = [];
+    const ctx = {
+      addUsage: (model, usage) => this.providers[this.providerOf(model)].accumulateUsage(tokensByModel, model, usage),
+      classification,
+      diagnostics,
+      cellMaxTokens: maxTokensForCell(agents),
+    };
+    const complete = (req) => this.providers[this.providerOf(req.model)].completeSingleRequest(req, ctx);
+
+    let ideateResult;
+    try {
+      ideateResult = await this.ideateImpl(
+        { context: { slug: cell.briefId, brief: brief.text } },
+        {
+          complete,
+          buildRound1Prompt,
+          buildRound2Prompt,
+          agents,
+          maxRounds,
+          ...(rounds !== undefined ? { rounds } : {}),
+          onAgentError: (err, c) => {
+            this.logger(`RoutingProvider: agent error (round ${c && c.round}, agent ${c && c.agentId}): ${err && err.message}`);
+          },
+        },
+      );
+    } catch (err) {
+      return { terminalState: "failed", failureKind: pickFailureKind(classification, "transport_error"), detail: truncateDetail(`RoutingProvider: ideateImpl threw: ${err && err.message}`), tokens: { tokens_by_model: tokensByModel }, diagnostics };
+    }
+
+    // Same pool rules as every single-provider path: an empty pool and an
+    // UNDERSIZED pool (issue #102) are failures, never a smaller measurement.
+    const candidates = (ideateResult && ideateResult.candidates) || [];
+    if (candidates.length === 0) {
+      const allRefused = !!(ideateResult && ideateResult.meta && ideateResult.meta.agentsFailed === ideateResult.meta.agentsAttempted);
+      const pool = classifyPoolFailure(diagnostics, { providerName: "RoutingProvider", allRefused });
+      return { terminalState: "failed", failureKind: pickFailureKind(classification, pool.kind), detail: truncateDetail(pool.detail), tokens: { tokens_by_model: tokensByModel }, diagnostics };
+    }
+    const undersized = classifyUndersizedPool(ideateResult, diagnostics, { providerName: "RoutingProvider", candidateCount: candidates.length });
+    if (undersized) {
+      return {
+        terminalState: "failed",
+        failureKind: pickFailureKind(classification, undersized.kind),
+        detail: truncateDetail(undersized.detail),
+        tokens: { tokens_by_model: tokensByModel },
+        diagnostics,
+        meta: ideateResult.meta,
+      };
+    }
+    return { terminalState: "completed", result: { candidates, agents: ideateResult.agents, meta: ideateResult.meta }, tokens: { tokens_by_model: tokensByModel }, diagnostics };
   }
 }
 

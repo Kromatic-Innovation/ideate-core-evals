@@ -1798,6 +1798,19 @@ export async function runSpec(spec, opts) {
   if (dryRun) {
     log(`[dry-run] plan: ${plan.todo.length} todo, ${plan.reuse.length} reuse, ${plan.stale.length} stale`);
     log(`[dry-run] projected cost: $${projection.usd.toFixed(4)} (batch=${batch})`);
+    // issue #190: the same upper bound the [max-spend] line names on a real
+    // run, and the number admission actually prices cells at. A dry run that
+    // printed only the point estimate showed the operator the FLOOR of the
+    // range (issue #169) and hid the figure a registration has to size its
+    // replicate count against.
+    if (projection.usdHigh !== undefined && projection.usdHigh > projection.usd) {
+      const uncal = projection.uncalibratedArmIds || [];
+      log(
+        `[dry-run] upper bound: $${projection.usdHigh.toFixed(4)} (batch=${batch}) -- the projected cost above is a FLOOR` +
+          (uncal.length ? `; the store holds too few completed cells to calibrate ${uncal.join(", ")}` : "") +
+          `. This is the basis --max-spend admission prices cells at.`,
+      );
+    }
     if (plan.stale.length) {
       log(`[dry-run] WARNING: ${plan.stale.length} stored cell(s) are stale under this config and were NOT reused`);
     }
