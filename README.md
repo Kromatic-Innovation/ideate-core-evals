@@ -34,6 +34,19 @@ Both providers offer 50% Batch API discounts and evals are latency-insensitive, 
 
 Cost rows conform to the CFO contract (cwc#1639 / cron-fleet#75): they record **tokens × model × timestamp × billing regime** and never a derived dollar figure. Pricing is applied at read time from a pinned, dated rate table, so a rate change is a re-price, not a re-collection.
 
+## Generation providers and API keys
+
+Each generation adapter in [`evals/harness/provider.mjs`](evals/harness/provider.mjs) reads its key from its own environment variable and no other. A missing key fails the cell loudly (a classified `harness_error`, before any network call); a key is never invented, defaulted, or borrowed from another vendor's variable.
+
+| Provider | Model ids | Key | Batch API | `providerOf` bucket / ceiling flag |
+| --- | --- | --- | --- | --- |
+| Anthropic (`AnthropicBatchProvider`) | `claude-*` | `ANTHROPIC_API_KEY` | Message Batches (-50%) | `anthropic` / `--max-spend-anthropic` |
+| OpenAI (`OpenAIBatchProvider`) | `gpt-*` | `OPENAI_API_KEY` | OpenAI Batch (-50%) | `openai` / `--max-spend-openai` |
+| Google Gemini (`GeminiProvider`) | `gemini-*` | `GEMINI_API_KEY` | **none — synchronous only** | `gemini` / `--max-spend-gemini` |
+| xAI Grok (`XAIProvider`) | `grok-*` | `XAI_API_KEY` | **none — synchronous only** | `xai` / `--max-spend-xai` |
+
+Gemini and xAI (issue #188) reuse the OpenAI adapter against each vendor's OpenAI-compatible chat-completions endpoint. Both vendors offer a batch discount, but neither batch flow matches the OpenAI files-and-batches shape this adapter drives, so both run synchronously and **refuse batch mode**: a cell using them must run with `--no-batch`, so every cost row records `pricing_regime: "single"` and prices at the full rate. Their rows in `lib/price.mjs` carry no batch discount for the same reason. Both legs are hermetically tested but have never completed a live call, so `evals/capabilities.json` records them as `implemented-untested-live` until a live smoke runs. Global `--max-spend` covers all four providers' projected and actual spend.
+
 ## Phase 0 — negative controls + DAT replication (issue #48)
 
 §8.3 registers Phase 0 as the study's first gate: **"all controls pass, or stop."** It is wired and has been run against the live Voyage-4-lite embedder:

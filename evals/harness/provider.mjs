@@ -2443,7 +2443,17 @@ export class OpenAIBatchProvider {
    *   @param {(msg:string)=>void} [opts.logger]
    */
   constructor({
-    apiKey = process.env.OPENAI_API_KEY,
+    apiKey,
+    // Issue #188: the endpoint identity is now a parameter, so one adapter
+    // drives every OpenAI-compatible chat-completions vendor (Gemini, xAI)
+    // instead of a near-copy per vendor. Every default below reproduces the
+    // pre-#188 OpenAI behaviour exactly.
+    providerId = "openai",
+    label = "OpenAIBatchProvider",
+    baseUrl = "https://api.openai.com/v1",
+    apiKeyEnv = "OPENAI_API_KEY",
+    supportsBatch = true,
+    usageOutputFromTotal = false,
     corpus = [],
     armsConfig,
     fetchImpl = globalThis.fetch,
@@ -2458,16 +2468,27 @@ export class OpenAIBatchProvider {
     maxRetries = 3,
     logger = (msg) => console.error(msg),
   } = {}) {
-    this.apiKey = apiKey;
+    this.providerId = providerId;
+    this.label = label;
+    this.baseUrl = String(baseUrl).replace(/\/+$/, "");
+    this.apiKeyEnv = apiKeyEnv;
+    this.supportsBatch = supportsBatch;
+    this.usageOutputFromTotal = usageOutputFromTotal;
+    // The key is read from THIS provider's own env var and no other. An
+    // explicit `apiKey` (including "") wins; only an omitted/undefined one
+    // falls back, and only to `process.env[apiKeyEnv]` -- never to another
+    // vendor's variable, so a Gemini or xAI provider with its key unset can
+    // never silently send OPENAI_API_KEY to a third party (#188 AC2).
+    this.apiKey = apiKey === undefined ? process.env[apiKeyEnv] : apiKey;
     this.corpus = corpus;
     this.armsConfig = armsConfig;
     this.fetchImpl = fetchImpl;
     this.ideateImpl = ideateImpl;
     this.sleep = sleep;
     this.pollIntervalMs = pollIntervalMs;
-    this.maxPollMs = assertPollCeiling(maxPollMs, "OpenAIBatchProvider");
-    this.batchWindowMs = assertBatchWindow(batchWindowMs, "OpenAIBatchProvider");
-    this.maxBatchRequests = assertMaxBatchRequests(maxBatchRequests, "OpenAIBatchProvider");
+    this.maxPollMs = assertPollCeiling(maxPollMs, this.label);
+    this.batchWindowMs = assertBatchWindow(batchWindowMs, this.label);
+    this.maxBatchRequests = assertMaxBatchRequests(maxBatchRequests, this.label);
     this.cancelOnAbandon = cancelOnAbandon;
     this.resume = resume;
     this.maxRetries = maxRetries;
@@ -2521,12 +2542,26 @@ export class OpenAIBatchProvider {
   }
 
   async #generate(cell, arm, { mode = "batch" } = {}, state = { replies: {}, outstanding: [] }, resumeEnabled = false) {
+    if (mode === "batch" && !this.supportsBatch) {
+      // Issue #188: a vendor with no batch path this adapter drives refuses
+      // batch mode up front rather than quietly running synchronously. The
+      // runner stamps every cost row with the INVOCATION's pricing regime, so
+      // a sync call under a batch invocation would be priced at the batch
+      // discount it never received. Fail before any network call; the
+      // operator reruns with --no-batch and the rows price at the full rate.
+      return {
+        terminalState: "failed",
+        failureKind: "harness_error",
+        detail: `${this.label}: batch mode is not supported for provider '${this.providerId}' (no batch API is driven by this adapter) -- rerun with --no-batch so cost rows record pricing_regime "single" truthfully`,
+        tokens: { tokens_by_model: {} },
+      };
+    }
     if (!this.apiKey) {
-      return { terminalState: "failed", failureKind: "harness_error", detail: "OpenAIBatchProvider: no apiKey (OPENAI_API_KEY unset) -- refusing to call the network with no credential", tokens: { tokens_by_model: {} } };
+      return { terminalState: "failed", failureKind: "harness_error", detail: `${this.label}: no apiKey (${this.apiKeyEnv} unset) -- refusing to call the network with no credential`, tokens: { tokens_by_model: {} } };
     }
     const brief = this.corpus.find((b) => b.id === cell.briefId);
     if (!brief) {
-      return { terminalState: "failed", failureKind: "harness_error", detail: `OpenAIBatchProvider: no corpus brief found for briefId '${cell.briefId}'`, tokens: { tokens_by_model: {} } };
+      return { terminalState: "failed", failureKind: "harness_error", detail: `${this.label}: no corpus brief found for briefId '${cell.briefId}'`, tokens: { tokens_by_model: {} } };
     }
 
     const { agents, maxRounds, sharing } = resolveIdeateAgents(arm, this.armsConfig);
@@ -2538,7 +2573,7 @@ export class OpenAIBatchProvider {
       // OpenAI reports prompt_tokens / completion_tokens; map to the ledger's
       // input_tokens / output_tokens shape (lib/accounting.mjs costRow).
       row.input_tokens += usage.prompt_tokens || usage.input_tokens || 0;
-      row.output_tokens += usage.completion_tokens || usage.output_tokens || 0;
+      row.output_tokens += this.usageOutputFromTotal ? billedOutputTokens(usage) : usage.completion_tokens || usage.output_tokens || 0;
     };
     // `abandoned` (issue #92) -- mirrored from the Anthropic path above.
     const classification = { transportError: false, rateLimited: false, timedOut: false, abandoned: [] };
@@ -2581,12 +2616,12 @@ export class OpenAIBatchProvider {
           maxRounds,
           ...(rounds !== undefined ? { rounds } : {}),
           onAgentError: (err, ctx) => {
-            this.logger(`OpenAIBatchProvider: agent error (round ${ctx && ctx.round}, agent ${ctx && ctx.agentId}): ${err && err.message}`);
+            this.logger(`${this.label}: agent error (round ${ctx && ctx.round}, agent ${ctx && ctx.agentId}): ${err && err.message}`);
           },
         },
       );
     } catch (err) {
-      return { terminalState: "failed", failureKind: pickFailureKind(classification, "transport_error"), detail: truncateDetail(abandonPrefix(classification, "OpenAIBatchProvider") + `OpenAIBatchProvider: ideateImpl threw: ${err && err.message}`), tokens: { tokens_by_model: tokensByModel }, diagnostics };
+      return { terminalState: "failed", failureKind: pickFailureKind(classification, "transport_error"), detail: truncateDetail(abandonPrefix(classification, this.label) + `${this.label}: ideateImpl threw: ${err && err.message}`), tokens: { tokens_by_model: tokensByModel }, diagnostics };
     }
 
     const candidates = (ideateResult && ideateResult.candidates) || [];
@@ -2597,7 +2632,7 @@ export class OpenAIBatchProvider {
         terminalState: "failed",
         failureKind: "timeout",
         detail: truncateDetail(
-          abandonPrefix(classification, "OpenAIBatchProvider") +
+          abandonPrefix(classification, this.label) +
             `discarding a PARTIAL pool of ${candidates.length} candidate(s) assembled from the rounds that did finish -- ` +
             "storing it would silently under-report this cell's pool size",
         ),
@@ -2607,8 +2642,8 @@ export class OpenAIBatchProvider {
     }
     if (candidates.length === 0) {
       const allRefused = !!(ideateResult && ideateResult.meta && ideateResult.meta.agentsFailed === ideateResult.meta.agentsAttempted);
-      const pool = classifyPoolFailure(diagnostics, { providerName: "OpenAIBatchProvider", allRefused });
-      return { terminalState: "failed", failureKind: pickFailureKind(classification, pool.kind), detail: truncateDetail(abandonPrefix(classification, "OpenAIBatchProvider") + pool.detail), tokens: { tokens_by_model: tokensByModel }, diagnostics };
+      const pool = classifyPoolFailure(diagnostics, { providerName: this.label, allRefused });
+      return { terminalState: "failed", failureKind: pickFailureKind(classification, pool.kind), detail: truncateDetail(abandonPrefix(classification, this.label) + pool.detail), tokens: { tokens_by_model: tokensByModel }, diagnostics };
     }
     // An UNDERSIZED pool is not a measurement (issue #102) -- see the matching
     // branch (and its full rationale, plus the guard-ordering reasoning) on the
@@ -2616,14 +2651,14 @@ export class OpenAIBatchProvider {
     // shape, so they get exactly the same rule rather than waiting to reproduce
     // the bug on a second provider.
     const undersized = classifyUndersizedPool(ideateResult, diagnostics, {
-      providerName: "OpenAIBatchProvider",
+      providerName: this.label,
       candidateCount: candidates.length,
     });
     if (undersized) {
       return {
         terminalState: "failed",
         failureKind: pickFailureKind(classification, undersized.kind),
-        detail: truncateDetail(abandonPrefix(classification, "OpenAIBatchProvider") + undersized.detail),
+        detail: truncateDetail(abandonPrefix(classification, this.label) + undersized.detail),
         tokens: { tokens_by_model: tokensByModel },
         diagnostics,
         meta: ideateResult.meta,
@@ -2638,7 +2673,7 @@ export class OpenAIBatchProvider {
     const params = buildOpenAIChatParams(withCellMaxTokens(req, cellMaxTokens));
     const { ok, status, json, error, errorBody } = await openaiFetchWithRetry(
       this.fetchImpl,
-      "https://api.openai.com/v1/chat/completions",
+      `${this.baseUrl}/chat/completions`,
       openaiHeaders(this.apiKey),
       params,
       { maxRetries: this.maxRetries, sleep: this.sleep, logger: this.logger },
@@ -2663,10 +2698,10 @@ export class OpenAIBatchProvider {
   async #abandon(batch, batchId, startedAt, lastStatus, submittedAt) {
     const elapsedMs = Date.now() - startedAt;
     const cancelled = this.cancelOnAbandon
-      ? await cancelBatchQuietly(this.fetchImpl, `https://api.openai.com/v1/batches/${batchId}/cancel`, openaiHeaders(this.apiKey), { sleep: this.sleep, logger: this.logger })
+      ? await cancelBatchQuietly(this.fetchImpl, `${this.baseUrl}/batches/${batchId}/cancel`, openaiHeaders(this.apiKey), { sleep: this.sleep, logger: this.logger })
       : null;
     this.logger(
-      `OpenAIBatchProvider: poll ceiling reached after ${elapsedMs}ms (maxPollMs=${this.maxPollMs}) -- abandoning batch ${batchId}. ` +
+      `${this.label}: poll ceiling reached after ${elapsedMs}ms (maxPollMs=${this.maxPollMs}) -- abandoning batch ${batchId}. ` +
         (cancelled === null
           ? "cancelOnAbandon is off, so it was left running."
           : cancelled === true
@@ -2691,7 +2726,7 @@ export class OpenAIBatchProvider {
       // once the batch reaches a terminal state), so recovery re-reads the
       // batch object to find it -- see #recoverOneOpenAIBatch.
       ctx.outstanding.push({
-        provider: "openai",
+        provider: this.providerId,
         batchId,
         submittedAt: submittedAt || new Date().toISOString(),
         cancelled,
@@ -2743,13 +2778,13 @@ export class OpenAIBatchProvider {
     for (const handle of ctx.outstanding) {
       // Foreign handles are KEPT, not dropped -- see the Anthropic path for
       // why deleting one is a re-spend rather than a tidy-up.
-      if (!handle || handle.provider !== "openai" || !handle.batchId) {
+      if (!handle || handle.provider !== this.providerId || !handle.batchId) {
         if (handle) kept.push(handle);
         continue;
       }
       if (batchResultsExpired(handle.submittedAt, OPENAI_RESULTS_RETENTION_MS)) {
         this.logger(
-          `OpenAIBatchProvider: batch ${handle.batchId} is past the documented ${OPENAI_RESULTS_RETENTION_DAYS}-day output-file retention ` +
+          `${this.label}: batch ${handle.batchId} is past the documented ${OPENAI_RESULTS_RETENTION_DAYS}-day output-file retention ` +
             `(submitted ${handle.submittedAt}) -- dropping the handle and re-submitting these requests fresh.`,
         );
         continue;
@@ -2762,7 +2797,7 @@ export class OpenAIBatchProvider {
 
   /** @returns {Promise<boolean>} true to KEEP the handle for a later attempt. */
   async #recoverOneOpenAIBatch(ctx, handle) {
-    const url = `https://api.openai.com/v1/batches/${handle.batchId}`;
+    const url = `${this.baseUrl}/batches/${handle.batchId}`;
     const headers = openaiHeaders(this.apiKey);
     const startedAt = Date.now();
     const deadline = startedAt + this.maxPollMs;
@@ -2777,7 +2812,7 @@ export class OpenAIBatchProvider {
     if (!poll.ok) {
       const gone = poll.status === 404 || poll.status === 410;
       this.logger(
-        `OpenAIBatchProvider: could not re-poll batch ${handle.batchId} (status ${poll.status}) -- ` +
+        `${this.label}: could not re-poll batch ${handle.batchId} (status ${poll.status}) -- ` +
           (gone ? "the handle is gone; re-submitting these requests fresh." : "keeping the handle for a later attempt."),
       );
       return !gone;
@@ -2786,7 +2821,7 @@ export class OpenAIBatchProvider {
     while (!terminal.has(poll.json.status)) {
       if (Date.now() > deadline) {
         this.logger(
-          `OpenAIBatchProvider: resumed batch ${handle.batchId} is still ${poll.json.status} after ${Date.now() - startedAt}ms ` +
+          `${this.label}: resumed batch ${handle.batchId} is still ${poll.json.status} after ${Date.now() - startedAt}ms ` +
             `(maxPollMs=${this.maxPollMs}) -- surrendering again without submitting anything new. The handle is retained.`,
         );
         ctx.classification.timedOut = true;
@@ -2823,19 +2858,19 @@ export class OpenAIBatchProvider {
     const outputFileId = poll.json.output_file_id;
     if (!outputFileId) {
       this.logger(
-        `OpenAIBatchProvider: batch ${handle.batchId} reached '${poll.json.status}' with no output_file_id -- nothing to recover; re-submitting fresh.`,
+        `${this.label}: batch ${handle.batchId} reached '${poll.json.status}' with no output_file_id -- nothing to recover; re-submitting fresh.`,
       );
       return false;
     }
     const results = await openaiFetchWithRetry(
       this.fetchImpl,
-      `https://api.openai.com/v1/files/${outputFileId}/content`,
+      `${this.baseUrl}/files/${outputFileId}/content`,
       headers,
       undefined,
       { method: "GET", raw: true, maxRetries: this.maxRetries, sleep: this.sleep, logger: this.logger },
     );
     if (!results.ok) {
-      this.logger(`OpenAIBatchProvider: batch ${handle.batchId} output file download failed (status ${results.status}) -- keeping the handle.`);
+      this.logger(`${this.label}: batch ${handle.batchId} output file download failed (status ${results.status}) -- keeping the handle.`);
       return true;
     }
 
@@ -2866,7 +2901,7 @@ export class OpenAIBatchProvider {
       recovered += 1;
     }
     this.logger(
-      `OpenAIBatchProvider: recovered ${recovered} already-paid-for repl${recovered === 1 ? "y" : "ies"} from batch ${handle.batchId} ` +
+      `${this.label}: recovered ${recovered} already-paid-for repl${recovered === 1 ? "y" : "ies"} from batch ${handle.batchId} ` +
         "-- these will be replayed instead of re-submitted.",
     );
     return false;
@@ -2900,7 +2935,7 @@ export class OpenAIBatchProvider {
     form.append("file", new Blob([jsonl], { type: "application/jsonl" }), "batch-input.jsonl");
     const upload = await openaiFetchWithRetry(
       this.fetchImpl,
-      "https://api.openai.com/v1/files",
+      `${this.baseUrl}/files`,
       openaiAuthOnlyHeaders(this.apiKey),
       form,
       { formData: true, maxRetries: this.maxRetries, sleep: this.sleep, logger: this.logger },
@@ -2917,7 +2952,7 @@ export class OpenAIBatchProvider {
     // 2. Create the batch job over that file.
     const create = await openaiFetchWithRetry(
       this.fetchImpl,
-      "https://api.openai.com/v1/batches",
+      `${this.baseUrl}/batches`,
       openaiHeaders(this.apiKey),
       { input_file_id: upload.json.id, endpoint: "/v1/chat/completions", completion_window: "24h" },
       { maxRetries: this.maxRetries, sleep: this.sleep, logger: this.logger },
@@ -2955,7 +2990,7 @@ export class OpenAIBatchProvider {
       await this.sleep(this.pollIntervalMs);
       const poll = await openaiFetchWithRetry(
         this.fetchImpl,
-        `https://api.openai.com/v1/batches/${batchId}`,
+        `${this.baseUrl}/batches/${batchId}`,
         openaiHeaders(this.apiKey),
         undefined,
         { method: "GET", maxRetries: this.maxRetries, sleep: this.sleep, logger: this.logger },
@@ -2973,7 +3008,7 @@ export class OpenAIBatchProvider {
     // 3. Download the output file (JSONL, keyed by custom_id).
     const results = await openaiFetchWithRetry(
       this.fetchImpl,
-      `https://api.openai.com/v1/files/${batchStatus.output_file_id}/content`,
+      `${this.baseUrl}/files/${batchStatus.output_file_id}/content`,
       openaiHeaders(this.apiKey),
       undefined,
       { method: "GET", raw: true, maxRetries: this.maxRetries, sleep: this.sleep, logger: this.logger },
@@ -3041,6 +3076,92 @@ export class OpenAIBatchProvider {
         entry.resolve({ ok: false, __failureKind: "transport_error" });
       }
     }
+  }
+}
+
+// ── OpenAI-compatible vendors: Gemini and xAI (issue #188) ──────────────────
+//
+// Study 1d needs four generators from four labs. Google and xAI both serve an
+// OpenAI-compatible POST {base}/chat/completions, so the existing adapter
+// above, parameterized by base URL, key variable and provider id, drives both
+// -- the request builder (buildOpenAIChatParams: model, messages,
+// max_completion_tokens, optional reasoning_effort; never a sampling param),
+// the retry/billing-refusal transport and the reply parsing are shared, which
+// is the point: a second copy per vendor is where a force-strip regression
+// (§3.3) or a truncation-detection gap (#93) would come back.
+//
+// Endpoints (documentation-derived 2026-11-30, NOT live-verified -- the live
+// smoke is the operator-run Study 1d issue; see evals/capabilities.json):
+//   Gemini: https://generativelanguage.googleapis.com/v1beta/openai
+//           (ai.google.dev/gemini-api/docs/openai -- "Bearer <GEMINI_API_KEY>")
+//   xAI:    https://api.x.ai/v1 (docs.x.ai, chat completions)
+//
+// ── Batch vs synchronous, per provider (#188 AC3) ─────────────────────────
+// Both providers run SYNCHRONOUSLY (`supportsBatch: false`), and refuse
+// batch mode before any network call (see #generate):
+//   * Gemini documents batch through its OpenAI layer (ai.google.dev/
+//     gemini-api/docs/batch-api), but its input-file upload goes through the
+//     native Files API rather than the OpenAI-shaped multipart POST /files
+//     this adapter sends, so the shared batch path cannot be assumed to work
+//     there unverified.
+//   * xAI's Batch API (docs.x.ai/developers/advanced-api-usage/batch-api)
+//     uses its own request shape (`chat_get_completion` entries), not the
+//     OpenAI files + /v1/batches flow.
+// Neither batch flow is driven here; a cell for either runs under --no-batch
+// and its cost rows carry pricing_regime "single", priced at the full rate.
+// The vendors' batch discounts are still recorded in lib/price.mjs
+// (BATCH_DISCOUNT_BY_MODEL) for the day a batch path is added.
+//
+// ── Output-token accounting ───────────────────────────────────────────────
+// Both vendors bill thinking/reasoning tokens as output. OpenAI's own
+// `completion_tokens` INCLUDES reasoning tokens; an OpenAI-compatible vendor
+// is not guaranteed to follow that convention (a vendor reporting reasoning
+// separately would leave it out of completion_tokens and under-price every
+// call). billedOutputTokens therefore reads the larger of completion_tokens
+// and total_tokens - prompt_tokens, which is exact under either convention
+// and can only over-state, never under-state, spend. The OpenAI path keeps
+// its pre-#188 reading unchanged.
+
+export const GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
+export const XAI_BASE_URL = "https://api.x.ai/v1";
+
+/** Billed output tokens from an OpenAI-compatible `usage` -- see the note above. */
+export function billedOutputTokens(usage) {
+  if (!usage) return 0;
+  const completion = usage.completion_tokens || usage.output_tokens || 0;
+  const prompt = usage.prompt_tokens || usage.input_tokens || 0;
+  const total = usage.total_tokens;
+  if (typeof total === "number" && Number.isFinite(total) && total - prompt > completion) return total - prompt;
+  return completion;
+}
+
+/** Google Gemini generation adapter (OpenAI-compatible endpoint, synchronous). Key: GEMINI_API_KEY. */
+export class GeminiProvider extends OpenAIBatchProvider {
+  constructor(opts = {}) {
+    super({
+      ...opts,
+      providerId: "gemini",
+      label: "GeminiProvider",
+      baseUrl: opts.baseUrl ?? GEMINI_OPENAI_BASE_URL,
+      apiKeyEnv: "GEMINI_API_KEY",
+      supportsBatch: false,
+      usageOutputFromTotal: true,
+    });
+  }
+}
+
+/** xAI Grok generation adapter (OpenAI-compatible endpoint, synchronous). Key: XAI_API_KEY. */
+export class XAIProvider extends OpenAIBatchProvider {
+  constructor(opts = {}) {
+    super({
+      ...opts,
+      providerId: "xai",
+      label: "XAIProvider",
+      baseUrl: opts.baseUrl ?? XAI_BASE_URL,
+      apiKeyEnv: "XAI_API_KEY",
+      supportsBatch: false,
+      usageOutputFromTotal: true,
+    });
   }
 }
 

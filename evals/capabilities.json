@@ -1,6 +1,6 @@
 {
   "_comment": "capabilities.json — a ledger of the LIVE capabilities docs/PREREGISTRATION.md REQUIRES, keyed to the pre-registration (issue #25), NOT to discovered stubs. Motivation (2026-08-02 retro): an automated kickback on #8 named two missing live paths; there were four. It missed evals/metrics/embedder.mjs and, worse, the judge's live scoring call -- which had NO implementing module at all, so an absence had no sentinel for a stub-marker sweep to find. Keying the ledger to the pre-registration's REQUIRED capabilities inverts that: the ledger asks 'what must exist', so a capability with no implementing module is a first-class `absent` row rather than an unobserved gap. evals/capabilities.test.mjs asserts every required capability has an entry, every `live` entry resolves to an export that does not throw on invocation, and that `absent` is caught when something claims `live` on a producer that does not exist.",
-  "_status_values": "live = a real implementing module whose producer resolves and is invocable at its safe surface without throwing | stub = a placeholder/fixture stands in for the real producer | absent = the pre-registration requires this capability but NO implementing module exists yet",
+  "_status_values": "live = a real implementing module whose producer resolves and is invocable at its safe surface without throwing | implemented-untested-live = the same producer bar as live (resolves, invocable without throwing, hermetically tested), but it has never completed a call against the real vendor API, so nothing measured may rest on it yet (issue #188) | stub = a placeholder/fixture stands in for the real producer | absent = the pre-registration requires this capability but NO implementing module exists yet",
   "capabilities": [
     {
       "id": "generation",
@@ -46,6 +46,24 @@
       "probe": null,
       "status": "absent",
       "note": "No OpenAIJudgeProvider (a judge scorer with score()) exists yet. #21's runJudgeMatrix records this leg as `deferred` (never silently dropped); #22 supplied the OpenAI GENERATION adapter but, per its own out-of-scope note, not the judge leg. This is a first-class `absent` row exactly because the pre-registration requires the capability and no implementing module exists — the shape the retro's stub-sweep could not catch."
+    },
+    {
+      "id": "generation-gemini-leg",
+      "requiredBy": "Study 1d (operator decision #185; registration #190) — the four-lab mixed-model probe needs a Google Gemini generator",
+      "module": "./harness/provider.mjs",
+      "export": "GeminiProvider",
+      "probe": "provider",
+      "status": "implemented-untested-live",
+      "note": "GeminiProvider (#188): the OpenAI-compatible adapter pointed at generativelanguage.googleapis.com/v1beta/openai, key GEMINI_API_KEY, synchronous only (refuses batch mode). Hermetically tested (evals/harness/compat-providers.test.mjs); no call has been made against the live API. Flip to live after the Study 1d live smoke."
+    },
+    {
+      "id": "generation-xai-leg",
+      "requiredBy": "Study 1d (operator decision #185; registration #190) — the four-lab mixed-model probe needs an xAI Grok generator",
+      "module": "./harness/provider.mjs",
+      "export": "XAIProvider",
+      "probe": "provider",
+      "status": "implemented-untested-live",
+      "note": "XAIProvider (#188): the OpenAI-compatible adapter pointed at api.x.ai/v1, key XAI_API_KEY, synchronous only (refuses batch mode). Hermetically tested (evals/harness/compat-providers.test.mjs); no call has been made against the live API. Flip to live after the Study 1d live smoke."
     }
   ]
 }

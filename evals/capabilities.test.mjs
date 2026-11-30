@@ -33,6 +33,9 @@ const REQUIRED_CAPABILITIES = [
   "embedding",
   "judge-scoring",
   "judge-scoring-openai-leg",
+  // issue #188: Study 1d's two further generation legs.
+  "generation-gemini-leg",
+  "generation-xai-leg",
 ];
 
 const byId = new Map(LEDGER.capabilities.map((c) => [c.id, c]));
@@ -99,7 +102,7 @@ test("every pre-registration-required capability has a ledger entry", () => {
 
 test("every ledger entry carries a valid status and cites what requires it", () => {
   for (const c of LEDGER.capabilities) {
-    assert.ok(["live", "stub", "absent"].includes(c.status), `${c.id}: status must be live|stub|absent, got ${c.status}`);
+    assert.ok(["live", "implemented-untested-live", "stub", "absent"].includes(c.status), `${c.id}: status must be live|implemented-untested-live|stub|absent, got ${c.status}`);
     assert.equal(typeof c.requiredBy, "string", `${c.id}: must cite requiredBy`);
     assert.ok(c.requiredBy.length > 0, `${c.id}: requiredBy must be non-empty`);
   }
@@ -110,6 +113,24 @@ test("every ledger entry carries a valid status and cites what requires it", () 
 test("every entry marked `live` resolves to a producer that is invocable without throwing", async () => {
   for (const c of LEDGER.capabilities.filter((c) => c.status === "live")) {
     await assertLiveInvocable(c); // throws (fails the test) if absent or if the probe throws
+  }
+});
+
+// ── `implemented-untested-live` meets the live producer bar (issue #188) ─────
+
+test("every entry marked `implemented-untested-live` resolves to a producer that is invocable without throwing", async () => {
+  // The status says "built, not yet run against the vendor" -- it must not be
+  // a softer label for a producer that does not exist. Same probe as `live`.
+  const untested = LEDGER.capabilities.filter((c) => c.status === "implemented-untested-live");
+  for (const c of untested) {
+    assert.notEqual(c.module, null, `${c.id}: an implemented capability must name its module`);
+    await assertLiveInvocable(c);
+  }
+});
+
+test("the Gemini and xAI generation legs are ledgered as implemented but not yet live (#188)", () => {
+  for (const id of ["generation-gemini-leg", "generation-xai-leg"]) {
+    assert.equal(byId.get(id).status, "implemented-untested-live", `${id} must not claim live before the Study 1d live smoke`);
   }
 });
 
