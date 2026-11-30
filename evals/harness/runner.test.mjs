@@ -131,6 +131,29 @@ test("dry-run prints the plan and the reuse/todo/stale split via the injected lo
   assert.match(joined, /projected cost/, "prints the cost projection");
 });
 
+test("dry-run prints the upper bound the admission check prices at, labelling the point estimate a floor (#190)", async (t) => {
+  const store = new ResultsStore(tempDir(t));
+  const lines = [];
+  // A priceGrid with an uncalibrated range: usdHigh above usd.
+  const priceGrid = (cells) => ({
+    usd: cells.length,
+    usdHigh: cells.length * 2.5,
+    uncalibratedArmIds: ["A"],
+    breakdown: cells.map((c) => ({ cellKey: c.key, usd: 1, usdHigh: 2.5, byProvider: {} })),
+  });
+  await runSpec(SPEC, { store, armsConfig: ARMS_CONFIG, provider: new MockProvider(), dryRun: true, priceGrid, log: (msg) => lines.push(msg) });
+  const upper = lines.find((l) => l.startsWith("[dry-run] upper bound:"));
+  assert.ok(upper, "the upper bound is printed");
+  assert.match(upper, /\$10\.0000/);
+  assert.match(upper, /FLOOR/);
+  assert.match(upper, /calibrate A/);
+
+  const flat = [];
+  const calibrated = (cells) => ({ usd: cells.length, usdHigh: cells.length, breakdown: cells.map((c) => ({ cellKey: c.key, usd: 1, usdHigh: 1, byProvider: {} })) });
+  await runSpec(SPEC, { store, armsConfig: ARMS_CONFIG, provider: new MockProvider(), dryRun: true, priceGrid: calibrated, log: (msg) => flat.push(msg) });
+  assert.equal(flat.some((l) => l.startsWith("[dry-run] upper bound:")), false, "no range, no upper-bound line");
+});
+
 // ── AC2: --max-spend below the projection aborts before any API call ────────
 
 test("max-spend below projection aborts before any API call -- mock provider records zero calls, cells are skipped not dropped", async (t) => {

@@ -45,9 +45,9 @@ import {
   INTRINSIC_FAILURE_KINDS,
   PAYMENT_FAILURE_KINDS,
 } from "../lib/accounting.mjs";
-import { runnerPriceGrid } from "../lib/price.mjs";
+import { runnerPriceGrid, providerOf } from "../lib/price.mjs";
 import { calibrateFromStore, formatCalibration } from "../lib/calibration.mjs";
-import { AnthropicBatchProvider } from "./harness/provider.mjs";
+import { AnthropicBatchProvider, OpenAIBatchProvider, GeminiProvider, XAIProvider, RoutingProvider } from "./harness/provider.mjs";
 import { promptTemplateHash } from "./harness/prompts.mjs";
 import { voyageEmbedder } from "./metrics/embedder.mjs";
 import { VOYAGE_CLUSTER_DISTANCE_THRESHOLD } from "./metrics/voyage-calibration.mjs";
@@ -803,6 +803,52 @@ export function formatPhase0Report(summary) {
   return { lines, allPassed };
 }
 
+/**
+ * The generation provider a real run hands to runSpec (issue #190).
+ *
+ * When every planned arm is Anthropic-only -- every Study 1 stage to date --
+ * this returns the AnthropicBatchProvider unchanged, so those runs keep their
+ * exact path. When any planned arm has a non-Anthropic slot, it returns a
+ * RoutingProvider over all four labs: a single-lab arm is still delegated
+ * whole to its lab's provider, and a mixed-lab arm routes each agent to its
+ * own lab (synchronously; see RoutingProvider in harness/provider.mjs).
+ *
+ * Keys are read from each lab's own variable. A planned lab with no key fails
+ * LOUDLY before anything runs when the operator named the arms with --arms;
+ * on an implicit full-grid run (no --arms) it is a warning, since that grid
+ * carries every registered arm whether or not the operator meant to run it,
+ * and each such cell then fails as a classified harness_error that is never
+ * stored and never spends.
+ *
+ * @returns {object} a provider exposing generate(cell, arm, opts)
+ */
+export function wireGenerationProviders({ args, armsConfig, anthropicProvider, corpus, log = () => {}, env = process.env }) {
+  const plannedArmIds = args.arms ?? Object.keys(armsConfig.arms);
+  const needed = new Set();
+  for (const id of plannedArmIds) {
+    const arm = armsConfig.arms[id];
+    for (const slot of (arm && arm.slots) || []) needed.add(providerOf(slot.model));
+  }
+  if ([...needed].every((p) => p === "anthropic")) return anthropicProvider;
+
+  const providers = {
+    anthropic: anthropicProvider,
+    openai: new OpenAIBatchProvider({ apiKey: env.OPENAI_API_KEY ?? "", corpus, armsConfig }),
+    gemini: new GeminiProvider({ apiKey: env.GEMINI_API_KEY ?? "", corpus, armsConfig }),
+    xai: new XAIProvider({ apiKey: env.XAI_API_KEY ?? "", corpus, armsConfig }),
+  };
+  const missing = [...needed].filter((p) => p !== "anthropic" && !providers[p].apiKey).map((p) => providers[p].apiKeyEnv);
+  if (missing.length) {
+    const msg =
+      `run.mjs: the planned arms need ${missing.join(", ")}, which ${missing.length === 1 ? "is" : "are"} not set. ` +
+      "A real run calls each lab's live API with that lab's own key -- this harness never invents, defaults, or borrows one.";
+    if (args.arms !== undefined) throw new Error(msg + " Set the key(s), or pass --dry-run to plan without calling anything.");
+    log(`[providers] WARNING: ${msg} Cells on those labs will fail as harness_error (not stored, nothing spent).`);
+  }
+  log(`[providers] routing generation across: ${[...needed].sort().join(", ")} (a mixed-lab cell runs synchronously -- pass --no-batch)`);
+  return new RoutingProvider({ providers, providerOf, corpus, armsConfig });
+}
+
 export async function main(argv = process.argv.slice(2), deps = {}) {
   const {
     runSpecFn = runSpec,
@@ -1210,7 +1256,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
     // DEFAULT_MAX_POLL_MS rather than being re-specified (and able to drift)
     // here. `undefined` would trigger the same default, but passing the key
     // explicitly-as-undefined hides which layer owns the number.
-    provider = new AnthropicBatchProvider({
+    const anthropicProvider = new AnthropicBatchProvider({
       apiKey,
       corpus: CORPUS,
       armsConfig,
@@ -1247,6 +1293,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
       ...(args.noResume ? { resume: false } : {}),
       ...(args.noCancelOnAbandon ? { cancelOnAbandon: false } : {}),
     });
+    provider = wireGenerationProviders({ args, armsConfig, anthropicProvider, corpus: CORPUS, log });
   }
 
   // judgeProviders (issue #68 anthropic leg, issue #77 openai leg): the real

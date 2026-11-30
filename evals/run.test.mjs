@@ -11,6 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   parseArgs,
+  wireGenerationProviders,
   main,
   formatSpendSummary,
   formatPhase0Report,
@@ -28,7 +29,7 @@ import { runnerPriceGrid } from "../lib/price.mjs";
 import { JUDGE_MODELS } from "./judge/config.mjs";
 import { judgeLegsFor } from "./judge/matrix.mjs";
 import { AnthropicJudgeProvider, OpenAIJudgeProvider } from "./judge/score.mjs";
-import { AnthropicBatchProvider, DEFAULT_MAX_POLL_MS } from "./harness/provider.mjs";
+import { AnthropicBatchProvider, RoutingProvider, DEFAULT_MAX_POLL_MS } from "./harness/provider.mjs";
 import { promptTemplateHash } from "./harness/prompts.mjs";
 import { CONFIG_FIELDS, armsConfigHash, configHash } from "../lib/manifest.mjs";
 import { computeJudgeHash } from "./judge/score.mjs";
@@ -193,7 +194,10 @@ test("main() wires --max-poll-minutes through to the real AnthropicBatchProvider
   // Not --dry-run: dry-run constructs no provider at all, so the wiring under
   // test would not exist. runSpecFn is a spy, so nothing reaches the network.
   const withFlag = spyRunSpec();
-  await main(["--max-spend", "999", "--max-poll-minutes", "90"], { runSpecFn: withFlag, store: FAKE_STORE, getEngineVersion: STUB_ENGINE_VERSION });
+  // --arms C: an all-Anthropic plan gets the AnthropicBatchProvider itself
+  // (issue #190 -- a plan with a non-Anthropic slot gets a RoutingProvider
+  // over it instead; see the wireGenerationProviders tests).
+  await main(["--max-spend", "999", "--max-poll-minutes", "90", "--arms", "C"], { runSpecFn: withFlag, store: FAKE_STORE, getEngineVersion: STUB_ENGINE_VERSION });
   assert.ok(withFlag.calls[0].opts.provider instanceof AnthropicBatchProvider);
   assert.equal(withFlag.calls[0].opts.provider.maxPollMs, 90 * 60 * 1000, "minutes on the CLI, milliseconds on the provider");
 
@@ -1698,3 +1702,48 @@ test("issue #169: --help points the operator at the printed worst-case bound, no
   assert.match(text, /worst-case stop=/, "the help shows the actual line the run prints");
   assert.match(text, /Size against THAT number, not against the ceiling\./);
 });
+
+// ── issue #190: which generation provider a real run is handed ────────────
+describe_wire: {
+  const anthropicProvider = new AnthropicBatchProvider({ apiKey: "ka" });
+  const cfg = {
+    panel: armsConfigJson.panel,
+    arms: {
+      C: armsConfigJson.arms.C,
+      MIX: { mode: "panel", slots: [{ persona: "a", model: "claude-sonnet-5" }, { persona: "b", model: "gemini-4-argon" }, { persona: "c", model: "grok-4.7" }] },
+    },
+  };
+  const keys = { OPENAI_API_KEY: "ko", GEMINI_API_KEY: "kg", XAI_API_KEY: "kx" };
+
+  test("wireGenerationProviders: an all-Anthropic plan gets the AnthropicBatchProvider itself (#190)", () => {
+    const p = wireGenerationProviders({ args: { arms: ["C"] }, armsConfig: cfg, anthropicProvider, corpus: [], env: {} });
+    assert.equal(p, anthropicProvider);
+  });
+
+  test("wireGenerationProviders: a plan with a non-Anthropic slot gets a RoutingProvider over all four labs, each with its own key (#190)", () => {
+    const lines = [];
+    const p = wireGenerationProviders({ args: { arms: ["C", "MIX"] }, armsConfig: cfg, anthropicProvider, corpus: [], env: keys, log: (m) => lines.push(m) });
+    assert.ok(p instanceof RoutingProvider);
+    assert.equal(p.providers.anthropic, anthropicProvider);
+    assert.equal(p.providers.openai.apiKey, "ko");
+    assert.equal(p.providers.gemini.apiKey, "kg");
+    assert.equal(p.providers.xai.apiKey, "kx");
+    assert.ok(lines.some((l) => /routing generation across: anthropic, gemini, xai/.test(l)));
+  });
+
+  test("wireGenerationProviders: an explicitly planned lab with no key throws before anything runs, naming the variable (#190)", () => {
+    assert.throws(
+      () => wireGenerationProviders({ args: { arms: ["MIX"] }, armsConfig: cfg, anthropicProvider, corpus: [], env: { GEMINI_API_KEY: "kg" } }),
+      /XAI_API_KEY/,
+    );
+  });
+
+  test("wireGenerationProviders: an implicit full-grid plan warns instead, and never borrows another lab's key (#190)", () => {
+    const lines = [];
+    const p = wireGenerationProviders({ args: {}, armsConfig: cfg, anthropicProvider, corpus: [], env: { OPENAI_API_KEY: "ko" }, log: (m) => lines.push(m) });
+    assert.ok(p instanceof RoutingProvider);
+    assert.ok(lines.some((l) => /WARNING: .*GEMINI_API_KEY, XAI_API_KEY/.test(l)));
+    assert.equal(p.providers.gemini.apiKey, "", "an unset key is empty -- never read from the process env behind the injected one");
+    assert.equal(p.providers.xai.apiKey, "");
+  });
+}

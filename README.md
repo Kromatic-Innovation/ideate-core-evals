@@ -47,6 +47,10 @@ Each generation adapter in [`evals/harness/provider.mjs`](evals/harness/provider
 
 Gemini and xAI (issue #188) reuse the OpenAI adapter against each vendor's OpenAI-compatible chat-completions endpoint. Both vendors offer a batch discount, but neither batch flow matches the OpenAI files-and-batches shape this adapter drives, so both run synchronously and **refuse batch mode**: a cell using them must run with `--no-batch`, so every cost row records `pricing_regime: "single"` and prices at the full rate. Their rows in `lib/price.mjs` carry no batch discount for the same reason. Both legs are hermetically tested but have never completed a live call, so `evals/capabilities.json` records them as `implemented-untested-live` until a live smoke runs. Global `--max-spend` covers all four providers' projected and actual spend.
 
+**Mixed-lab arms** (issue #190). A real run whose planned arms include any non-Anthropic slot is handed a `RoutingProvider`. A single-lab arm is passed whole to its lab's own provider, so batch mode and resume are unchanged. A cell whose agents come from several labs routes each agent to its own lab and meters each reply with that lab's accounting. Such a cell is **synchronous only** and refuses batch mode, so run it with `--no-batch`. When `--arms` names a lab whose key is unset, the run stops before anything is called.
+
+`--dry-run` prints the projection's **upper bound** next to the point estimate whenever the store cannot calibrate the planned arms. The point estimate is then a floor. The upper bound is the figure `--max-spend` admission actually prices cells at, so size a registration's replicate count against it.
+
 ## Phase 0 — negative controls + DAT replication (issue #48)
 
 §8.3 registers Phase 0 as the study's first gate: **"all controls pass, or stop."** It is wired and has been run against the live Voyage-4-lite embedder:
