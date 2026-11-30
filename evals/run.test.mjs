@@ -130,6 +130,15 @@ test("parseArgs accepts a well-formed set of flags", () => {
   assert.equal(args.maxSpendUsd, 50);
 });
 
+test("parseArgs accepts per-provider ceilings for all four labs, keyed by providerOf()'s buckets (#188)", () => {
+  const args = parseArgs([
+    "--max-spend-anthropic", "100", "--max-spend-openai", "20", "--max-spend-gemini", "15", "--max-spend-xai", "10",
+  ]);
+  assert.deepEqual(args.maxSpendByProviderUsd, { anthropic: 100, openai: 20, gemini: 15, xai: 10 });
+  assert.throws(() => parseArgs(["--max-spend-gemini"]), /--max-spend-gemini requires a numeric argument/);
+  assert.throws(() => parseArgs(["--max-spend-xai", "lots"]), /--max-spend-xai requires a numeric argument/);
+});
+
 test("parseArgs rejects a missing --max-spend value instead of silently producing NaN", () => {
   assert.throws(() => parseArgs(["--max-spend"]), /--max-spend requires a numeric argument/);
 });

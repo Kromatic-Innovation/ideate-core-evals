@@ -364,6 +364,15 @@ export function parseArgs(argv) {
       case "--max-spend-openai":
         args.maxSpendByProviderUsd = { ...args.maxSpendByProviderUsd, openai: parseRequiredNumber(argv, ++i, "--max-spend-openai") };
         break;
+      // issue #188: Study 1d's two further labs, keyed by providerOf()'s
+      // "gemini" / "xai" buckets. runSpec enforces every key of the map the
+      // same way, so no runner change is needed for a new provider.
+      case "--max-spend-gemini":
+        args.maxSpendByProviderUsd = { ...args.maxSpendByProviderUsd, gemini: parseRequiredNumber(argv, ++i, "--max-spend-gemini") };
+        break;
+      case "--max-spend-xai":
+        args.maxSpendByProviderUsd = { ...args.maxSpendByProviderUsd, xai: parseRequiredNumber(argv, ++i, "--max-spend-xai") };
+        break;
       case "--account-balance":
         // Issue #169, failure 1: the first Stage 1c run aborted at $39.4965
         // against a --max-spend of $180, on a billing refusal. The ceiling was
@@ -593,6 +602,8 @@ export function helpLines() {
     "  --max-spend USD             global ceiling (provider spend PLUS non-provider spend)",
     "  --max-spend-anthropic USD   per-provider ceiling",
     "  --max-spend-openai USD      per-provider ceiling",
+    "  --max-spend-gemini USD      per-provider ceiling",
+    "  --max-spend-xai USD         per-provider ceiling",
     "  --account-balance USD       what the funding account can pay (see BALANCE below)",
     "",
     "  THE CEILING IS CUMULATIVE, NOT PER-INVOCATION.",
@@ -862,7 +873,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   if (args.prune) {
     const runOnlyFlags = [];
     if (args.maxSpendUsd !== undefined) runOnlyFlags.push("--max-spend");
-    if (args.maxSpendByProviderUsd !== undefined) runOnlyFlags.push("--max-spend-anthropic/--max-spend-openai");
+    if (args.maxSpendByProviderUsd !== undefined) runOnlyFlags.push("--max-spend-anthropic/--max-spend-openai/--max-spend-gemini/--max-spend-xai");
     if (args.replicates !== undefined) runOnlyFlags.push("--replicates");
     if (args.noBatch) runOnlyFlags.push("--no-batch");
     if (args.noResume) runOnlyFlags.push("--no-resume");
@@ -963,7 +974,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
     // DO spend real money) will land on.
     const ignoredFlags = [];
     if (args.maxSpendUsd !== undefined) ignoredFlags.push("--max-spend");
-    if (args.maxSpendByProviderUsd !== undefined) ignoredFlags.push("--max-spend-anthropic/--max-spend-openai");
+    if (args.maxSpendByProviderUsd !== undefined) ignoredFlags.push("--max-spend-anthropic/--max-spend-openai/--max-spend-gemini/--max-spend-xai");
     if (args.arms !== undefined) ignoredFlags.push("--arms");
     if (args.briefs !== undefined) ignoredFlags.push("--briefs");
     if (args.replicates !== undefined) ignoredFlags.push("--replicates");
