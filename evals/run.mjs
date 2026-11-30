@@ -837,7 +837,10 @@ export function wireGenerationProviders({ args, armsConfig, anthropicProvider, c
     gemini: new GeminiProvider({ apiKey: env.GEMINI_API_KEY ?? "", corpus, armsConfig }),
     xai: new XAIProvider({ apiKey: env.XAI_API_KEY ?? "", corpus, armsConfig }),
   };
-  const missing = [...needed].filter((p) => p !== "anthropic" && !providers[p].apiKey).map((p) => providers[p].apiKeyEnv);
+  // Names come from this constant map, never from the provider objects that
+  // hold the key values, so the message below carries variable NAMES only.
+  const KEY_ENV = { openai: "OPENAI_API_KEY", gemini: "GEMINI_API_KEY", xai: "XAI_API_KEY" };
+  const missing = Object.keys(KEY_ENV).filter((p) => needed.has(p) && !env[KEY_ENV[p]]).map((p) => KEY_ENV[p]);
   if (missing.length) {
     const msg =
       `run.mjs: the planned arms need ${missing.join(", ")}, which ${missing.length === 1 ? "is" : "are"} not set. ` +
