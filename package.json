@@ -20,5 +20,8 @@
   },
   "dependencies": {
     "ideate-core": "0.5.0"
+  },
+  "overrides": {
+    "sharp": "^0.35.5"
   }
 }
