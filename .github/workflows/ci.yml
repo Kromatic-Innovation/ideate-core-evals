@@ -5,6 +5,15 @@ on:
     branches: [develop]
   pull_request:
     branches: [develop]
+  # Merge-queue test batches. `CI Required` is the required check on develop,
+  # so it must report on merge_group events too: a required check that never
+  # runs on a queue batch leaves every queued PR waiting until the queue
+  # timeout. Nothing in this workflow reads PR-only context (head_ref, the
+  # pull_request payload, a diff against base_ref) and it has no concurrency
+  # group, so no step needs a merge_group guard. Keep it that way, or guard
+  # the step; scripts/ci-workflow.test.mjs enforces both.
+  merge_group:
+    types: [checks_requested]
 
 jobs:
   ci:
