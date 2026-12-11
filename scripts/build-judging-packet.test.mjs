@@ -276,10 +276,25 @@ class FakeStorage {
   }
 }
 
+/**
+ * The text between the first `open` marker and the next `close` marker. The
+ * builder emits these exact tags, so an exact-string cut is enough here; a
+ * regex tag filter would be a (test-only) HTML parser, which CodeQL rightly
+ * flags as incomplete.
+ */
+function between(text, open, close) {
+  const start = text.indexOf(open);
+  assert.ok(start >= 0, `missing ${open}`);
+  const from = start + open.length;
+  const end = text.indexOf(close, from);
+  assert.ok(end >= 0, `missing ${close} after ${open}`);
+  return text.slice(from, end);
+}
+
 /** Load the BUILT packet.html into a fresh vm context, the way opening the file does. */
 function openPacket(html, { storage = new FakeStorage(), clock = { t: 0 } } = {}) {
-  const data = html.match(/<script type="application\/json" id="packet-data">([\s\S]*?)<\/script>/)[1];
-  const code = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const data = between(html, '<script type="application/json" id="packet-data">', "</script>");
+  const code = between(html, "<script>", "</script>");
   const created = [];
   const doc = { anchorClicks: [], focused: null, visibilityState: "visible", listeners: {}, byId: new Map() };
   doc.getElementById = (id) => {
