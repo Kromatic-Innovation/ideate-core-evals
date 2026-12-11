@@ -2778,3 +2778,159 @@ Resolvability context at the registered design (B=24, R=2, ~60 basis) -- REPORTE
   power at true difference = 0, one-sided alpha=0.025 (z=1.959964): Phi(3.1207 - 1.959964) = Phi(1.1607) = 0.8771 (~88%)
   power at true difference = 0, Holm worst-case per-slot alpha=0.005 (z=2.575829): Phi(0.5448) = 0.7071 (~71%)
 ```
+
+## Appendix S — Amendments (dated 2026-12-11)
+
+Per the amendment rule at the top of this document, nothing above is edited in place. This appendix registers **Study 1d**, a two-arm exploratory probe, before its first cell exists (issue #190, part of issue #195). It follows the operator decision of 2026-12-10 and the two operator decisions of 2026-12-11 recorded on issue #190. It **replaces, and does not complete**, two earlier plans: the registered A–H grid (§6.1), which is not run, and the three-arm Study 1d design of 2026-11-28 recorded on issue #185 (`S1D-SOLO60`, `S1D-PANEL4`, `S1D-POOL4` at 2 replicates on the 48-brief corpus), which is not run either. The operator asked for less strictness than the earlier stages, so this appendix is short. Its job is to put the arms, the outcomes and the stop/continue rule on record before the data, so the write-up can say the bar was set in advance.
+
+### Item 1 — Status: exploratory
+
+Study 1d is **exploratory**. Nothing in §6 is tested by it, and no result from it is a confirmatory claim. The question it answers is narrow: do the two approaches most likely to differ — one solo call, and a four-lab panel with personas — differ in distinct ideas or in judged quality, at a size large enough to justify running the arms that would separate the causes? If they do not, the other variations are not run (Item 6).
+
+### Item 2 — The two arms
+
+Both arms are defined in `arms.config.json` and carry `"ideaFormat": "short"` (issue #208), so every idea is asked for as a title of at most 8 words plus a description of at most 2 sentences and 50 words. The shortlist a person judges is then not decided by idea length or style.
+
+| Arm | Mode | Models | Pool |
+| --- | --- | --- | --- |
+| `S1D-SOLO60` | solo, one call | `claude-sonnet-5`, effort `high` | 60 ideas |
+| `S1D-PANEL4` | `ideate-core` panel, 4 slots, 2 rounds | one lab per slot (below) | 4 agents x 8 ideas x 2 rounds = 64 |
+
+`S1D-SOLO60` is `S1C-SOLO60`'s settings (`claude-sonnet-5`, effort `high`, the neutral `uniformPersona`, `totalIdeasRequested: 60`) plus `ideaFormat: "short"` and nothing else. It is a new arm id rather than a reuse of `S1C-SOLO60` because the format field changes the prompt, so its cells are a different measurement. A test (`evals/harness/study1d-arms.test.mjs`) pins that the two differ only in that field.
+
+`S1D-PANEL4`'s slots, with each stance copied byte for byte from `S1C-RICH` (pinned by the same test):
+
+| Slot | Persona | Model | Effort |
+| --- | --- | --- | --- |
+| 1 | `weirdo` | `grok-4.7` | vendor default (no field sent) |
+| 2 | `philosopher` | `claude-sonnet-5` | `high` |
+| 3 | `mba` | `gpt-5.6-sol` | `high` |
+| 4 | `product-manager` | `gemini-4-carbon` | vendor default (no field sent) |
+
+`poet` is left out: it drew the most incoherence flags in Study 1 ([Appendix N](#appendix-n--amendments-dated-2026-09-09) items 11 and 12). No slot runs at `max`. Effort is `high` where the adapter's accepted values are verified against the vendor's own documentation (`claude-sonnet-5`, `gpt-5.6-sol`). The Gemini and xAI adapters forward an `effort` as `reasoning_effort`, but neither vendor's accepted values have been checked against the live API, and the 2026-12-11 calibration (Item 7) also ran those two labs with no effort set. Sending an unchecked value could fail every Gemini or Grok call in a run that has no spend stop on its later legs, so those two slots send no effort field and run at the vendor default. This is a reversible implementation choice, recorded on issue #190.
+
+**Pool geometry.** Round 2 **appends** to round 1 (the reading registered in [Appendix C](#appendix-c--amendments-dated-2026-09-01) item 1), so the panel's pool is size x ideasPerAgent x maxRounds. A pool of exactly 60 is not reachable: 60 is not divisible by 4 agents x 2 rounds. 8 ideas per agent per round (64) rather than 7 (56) keeps the panel's pool at or above `S1D-SOLO60`'s 60, so the panel does not set the rarefaction floor by construction.
+
+`S1D-PANEL4` mixes labs, so it runs through the `RoutingProvider` from PR #201 and only under `--no-batch` (the Gemini and xAI adapters are synchronous only). The hermetic test runs `S1D-PANEL4` through `RoutingProvider` on four faked lab networks for two rounds: 8 calls, two per lab, each with its own model, key, stance and the short format on the wire, 64 candidates. It uses the four real adapters with a faked `fetch` rather than `MockProvider`, because `MockProvider` is a whole-cell double with no per-request method, so a router cannot send it one slot at a time.
+
+### Item 3 — `gemini-4-argon` is replaced by `gemini-4-carbon`
+
+The 2026-12-11 calibration (Item 7) found that every call to `gemini-4-argon` failed. A direct request returned HTTP 404: "This model models/gemini-4-argon is no longer available to new users. Please update your code to use models/gemini-4-carbon". The operator chose **Gemini 4 Carbon** the same day. The swap covers every place the study uses Gemini: the `product-manager` slot, the Gemini selector in the shortlist step and the Gemini machine judge (`LAB_MODELS.gemini` in `evals/judge/lab-call.mjs`), and the price and batch-discount rows in `lib/price.mjs`, whose `gemini-4-argon` rows are removed so nothing can be priced on the retired model. The Argon figures stay in `GEMINI_PRICE_VERIFICATION` for audit.
+
+**Carbon's rate** is $4.00 input and $20.00 output per million tokens on the paid tier, prompts up to 200k tokens, output including thinking tokens. It was read on 2026-12-11 from the text of Google's own pricing page (`ai.google.dev/gemini-api/docs/pricing`) through a web search restricted to `ai.google.dev`, because the build lane's egress refused the page. That is the same method #188 used for the Argon and Grok rows. The latest-model page shows the same figure. No dated launch rate is carried, because the vendor page states only the current rate and no Study 1d call predates it. As before, no batch discount is applied, because the Gemini adapter never batches.
+
+### Item 4 — Briefs and replicates
+
+The 24 business and product briefs (`biz-01` to `biz-12`, `prod-01` to `prod-12`), one replicate per arm and brief: 48 generation cells. These are the briefs a person can judge and the ones the product serves.
+
+### Item 5 — Outcomes
+
+**Distinct ideas.** Rarefied `distinct_k`, contrast `S1D-PANEL4 − S1D-SOLO60`, fitted with Stage 1c's mixed model with brief as a random effect. One contrast and no multiplicity family. The rarefaction floor is the minimum pool size actually present, a result and not a parameter ([Appendix C](#appendix-c--amendments-dated-2026-09-01) item 2).
+
+**Quality.** Each pool is narrowed blind to a shortlist of five by four selectors, one per lab (issue #208). Shortlisted ideas are then compared head to head in blind pairs, a panel idea against a solo idea, and judged by a person on three questions: which is more original, which is more feasible, and which they would rather take into testing (issue #209). Each brief contributes five such pairs, and two check pairs that are not panel-against-solo and so do not enter the share. The quality outcome is **the share of main pairs the panel's idea wins**, ties ("About the same") counting half, with an interval from resampling briefs. The four machine judges answer the same pairs and are reported alongside, descriptively.
+
+### Item 6 — Stop/continue rule, fixed before the data
+
+- **Stop** (run no further arms) if the distinct-idea difference is under 3 in absolute value **and** the panel's share on "rather take into testing" is between 40% and 60%. At this size that licenses "no large effect", not "no effect".
+- **Continue** otherwise. A difference in either direction is then followed by the arms that separate model diversity from personas (four labs pooled without personas; the single-model persona panel), registered under a new appendix before their first cell.
+
+### Item 7 — Spend
+
+**Budget $50.** `--max-spend 50` enforces it on **generation only**. The shortlist selector and the machine judges have **no automatic spend stop**: the operator decided on 2026-12-11 to run without one. The registration gate is the dry run's combined **point estimate**, which must be at most $50. The upper bound is recorded and does not block registration (operator decision of 2026-12-10).
+
+**Where the selector and judge figures come from.** The earlier pricing assumed 4,000 output tokens per selector call and 1,000 per judge call. Those were allowances, not measurements, and output is most of these legs' cost. A live calibration on 2026-12-11 (about $0.40, posted on issue #190) measured them: real `callLab` calls with the repo's own selector and judge prompts at `0cb0454`, on two real 60-idea pools from `data/study1-stage1c` (`biz-02`, `prod-01`, each idea trimmed to 55 words), production caps, no effort set. Two selector calls and four judge calls per model, so it is a small sample. The dry runs now price each model's output at its measured mean (`SELECTOR_OUTPUT_TOKENS_BY_MODEL` in `evals/judge/lab-call.mjs`, `JUDGE_OUTPUT_TOKENS_BY_MODEL` in `evals/judge/judge-pairs.mjs`). Input is still estimated at 4 characters per token.
+
+| Model | Selector output, mean / max | Judge output, mean / max |
+| --- | --- | --- |
+| `claude-sonnet-5` | 32 / 32 | 48 / 106 |
+| `gpt-5.6-sol` | 332 / 388 | 92 / 111 |
+| `gemini-4-carbon` | 1954 / 2017 | 435 / 876 |
+| `grok-4.7` | 9767 / 10731 | 1847 / 3851 |
+
+The judge's per-call cap (`JUDGE_MAX_TOKENS`) is raised from 4,000 to **8,000** output tokens: one Grok judge call used 3,851, within 4% of the old cap, and a reply cut at the cap is lost while its tokens are still billed.
+
+**The dry run** (offline, no provider call; reproduction in Item 10):
+
+| Leg | Point estimate | Upper bound | Basis of the upper bound |
+| --- | --- | --- | --- |
+| Generation, both arms, 48 cells, `--no-batch` | $13.30 | $33.25 | the runner's `usdHigh`, 2.5x the point for an arm the store cannot calibrate; the figure `--max-spend` admission prices cells at |
+| Shortlist selection, 192 calls (48 pools x 4 selectors) | $7.48 | $7.90 | each model's output at its measured maximum per call |
+| Pair judging, 1,344 calls (168 pairs x 2 orders x 4 judges) | $8.86 | $16.25 | each model's output at its measured maximum per call |
+| **Combined** | **$29.64** | **$57.40** | |
+
+**Gate: passed.** The combined point estimate, $29.64, is under $50. Generation alone is $4.48 for `S1D-SOLO60` and $8.82 for `S1D-PANEL4`. The upper bound, $57.40, is above $50 and is recorded only. Because the later legs have no stop, real spend is bounded by generation's cap ($50 plus cells already in flight when it binds) plus whatever the selector and judge legs cost.
+
+### Item 8 — Halt rule and cell order
+
+Cells are to be run **brief by brief, so both arms finish a brief before the next brief starts.** The runner cannot do that within one invocation: `planCells` in `lib/manifest.mjs` loops arm, then brief, then replicate, so one invocation over all 24 briefs would run every `S1D-SOLO60` cell before any `S1D-PANEL4` cell. The run is therefore made as **one invocation per brief, with both arms**:
+
+```
+node evals/run.mjs --arms S1D-SOLO60,S1D-PANEL4 --briefs <one brief id> --replicates 1 --no-batch --max-spend 50 --results-dir results-study1d
+```
+
+repeated for each of the 24 briefs in turn. The brief list is not part of the configuration hash, so every invocation writes cells under the same `cfg`. `--max-spend` counts the store's total recorded spend across invocations, so the $50 cap holds over the whole sequence. Within one invocation a brief's two cells may run concurrently.
+
+**If `--max-spend` halts the run, only briefs complete in both arms are analysed.** A brief with one arm complete is reported as incomplete and left out of both outcomes.
+
+### Item 9 — Stated limits
+
+- **One replicate.** Brief-by-arm interaction cannot be separated from replicate noise.
+- **Fixed persona-to-lab assignment.** Each persona runs on one lab only, so persona and lab cannot be separated in this run. This is a stated limit of the design, not a defect. The two arms also differ in call count, rounds and pool size (64 against 60); rarefaction handles pool size, the others are part of what "panel" means here.
+- **One or two human judges.** The quality outcome rests on a person's judgments, so it carries that judge's taste; the machine judges are reported alongside but do not replace the person.
+- **Spend estimate from a small sample.** The selector and judge figures come from 2 and 4 calls per model.
+
+### Item 10 — Reproduction
+
+Every figure in Item 7 came from these commands, run offline on 2026-12-11 at this branch's head. No provider was called and no store was written.
+
+**Generation**, against an empty store (path shortened to `<empty-store>`):
+
+```
+node evals/run.mjs --dry-run --arms S1D-SOLO60,S1D-PANEL4 --briefs <the 24 biz-*/prod-* ids> --replicates 1 --max-spend 50 --no-batch --results-dir <empty-store>
+```
+
+```
+[calibration] per-arm token fit: NONE -- no arm in the store has enough completed cells. Every cell is priced from the structural estimate.
+[dry-run] plan: 48 todo, 0 reuse, 0 stale
+[dry-run] projected cost: $13.2984 (batch=false)
+[dry-run] upper bound: $33.2460 (batch=false) -- the projected cost above is a FLOOR; the store holds too few completed cells to calibrate S1D-PANEL4, S1D-SOLO60. This is the basis --max-spend admission prices cells at.
+```
+
+With `--arms S1D-SOLO60` alone the point is $4.4832 (upper $11.2080); with `--arms S1D-PANEL4` alone, $8.8152 (upper $22.0380).
+
+**Shortlist selection.** No Study 1d pool exists yet, so the dry run reads a synthetic 48-cell store built outside the repo: for each of the 24 briefs, a 60-idea `S1D-SOLO60` pool from `S1C-SOLO60`'s replicate 0 and a 64-idea `S1D-PANEL4` pool from `S1C-RICH`'s, both from `data/study1-stage1c`, each idea trimmed to 55 words as in the calibration.
+
+```
+node evals/judge/select-shortlist.mjs --store <synthetic-store> --out <none> --dry-run
+```
+
+```
+select-shortlist: 48 pool(s) to select, 0 already done
+  selectors : claude-sonnet-5, gpt-5.6-sol, gemini-4-carbon, grok-4.7
+  calls     : 192  (ESTIMATE 708500 in / 580080 out tokens at the measured per-model output means, ~$7.48)
+    claude-sonnet-5    48 calls  ~$0.37
+    gemini-4-carbon    48 calls  ~$2.58
+    gpt-5.6-sol        48 calls  ~$1.36
+    grok-4.7           48 calls  ~$3.17
+--dry-run: nothing was called and nothing was stored.
+```
+
+**Pair judging**, on a 168-pair packet built from the same synthetic pools (24 briefs x 7 pairs, real idea text):
+
+```
+node evals/judge/judge-pairs.mjs --pairs <packet>/pairs.json --out <none> --dry-run
+```
+
+```
+judge-pairs: 168 pair(s), packet 2523a1a67c4f; 672 judgment(s) to make, 0 already stored
+  judges    : claude-sonnet-5, gpt-5.6-sol, gemini-4-carbon, grok-4.7
+  calls     : 1344  (2 per judgment, one per left/right order)
+  ESTIMATE  : 346552 in / 813792 out tokens (measured per-model output means), ~$8.86
+    claude-sonnet-5   336 calls  ~$0.33
+    gemini-4-carbon   336 calls  ~$3.27
+    gpt-5.6-sol       336 calls  ~$1.36
+    grok-4.7          336 calls  ~$3.90
+--dry-run: nothing was called and nothing was stored.
+```
+
+**Upper bounds for the two later legs**: the same token plans, with each model's output re-priced at its measured maximum per call instead of its mean (input unchanged), at `lib/price.mjs`'s rates: selector $7.90, judging $16.25.

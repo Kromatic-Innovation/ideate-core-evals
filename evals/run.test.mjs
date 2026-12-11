@@ -1710,7 +1710,7 @@ describe_wire: {
     panel: armsConfigJson.panel,
     arms: {
       C: armsConfigJson.arms.C,
-      MIX: { mode: "panel", slots: [{ persona: "a", model: "claude-sonnet-5" }, { persona: "b", model: "gemini-4-argon" }, { persona: "c", model: "grok-4.7" }] },
+      MIX: { mode: "panel", slots: [{ persona: "a", model: "claude-sonnet-5" }, { persona: "b", model: "gemini-4-carbon" }, { persona: "c", model: "grok-4.7" }] },
     },
   };
   const keys = { OPENAI_API_KEY: "ko", GEMINI_API_KEY: "kg", XAI_API_KEY: "kx" };

@@ -20,7 +20,7 @@ import { buildPairs, buildPacket, loadShortlistRecords, parseArgs, renderPacket,
 const SCRIPT = fileURLToPath(new URL("./build-judging-packet.mjs", import.meta.url));
 const TREATMENT = "S1D-PANEL4";
 const CONTROL = "S1D-SOLO";
-const MODELS = ["claude-sonnet-5", "gpt-5.6-sol", "gemini-4-argon", "grok-4.7"];
+const MODELS = ["claude-sonnet-5", "gpt-5.6-sol", "gemini-4-carbon", "grok-4.7"];
 const briefId = (n) => `fx-${String(n).padStart(2, "0")}`;
 
 function ideas(tag, brief, n) {

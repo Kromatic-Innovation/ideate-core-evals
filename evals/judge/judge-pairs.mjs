@@ -4,7 +4,7 @@
 //   node evals/judge/judge-pairs.mjs --pairs <packet-dir>/pairs.json --dry-run
 //   node evals/judge/judge-pairs.mjs --pairs <packet-dir>/pairs.json [--out results-study1d-judgments]
 //
-// Four judges, one per lab (claude-sonnet-5, gpt-5.6-sol, gemini-4-argon,
+// Four judges, one per lab (claude-sonnet-5, gpt-5.6-sol, gemini-4-carbon,
 // grok-4.7), answer the SAME three questions the human screen asks, on the SAME
 // pairs, for each pair TWICE: once as shown (Left/Right as in pairs.json) and
 // once with the two ideas swapped. An answer is recorded only when both orders
@@ -45,11 +45,19 @@ export const QUESTIONS = Object.freeze([
   { id: "feasible", text: "Which is more feasible?" },
   { id: "testing", text: "Which would you rather take into testing?" },
 ]);
-/** Planning-only output allowance per call: the reply is a ~40-token JSON object; the rest is headroom for the
- *  hidden reasoning three of the labs bill as output. An ESTIMATE, labelled as one wherever printed. */
-export const JUDGE_OUTPUT_TOKENS_PER_CALL = 1000;
-/** Hard cap per call (billed only as generated). */
-export const JUDGE_MAX_TOKENS = 4000;
+/** MEASURED mean output tokens per judge call, by model (issue #190): the 2026-12-11 live calibration, real
+ *  `callLab` calls with this file's judge prompt at 0cb0454 on real pairs, the then cap of 4000, no effort;
+ *  4 calls per model (max in the comment; figures on issue #190). The reply is a ~40-token JSON object; the rest is
+ *  hidden reasoning, billed as output. Small sample: an ESTIMATE, labelled as one wherever printed. */
+export const JUDGE_OUTPUT_TOKENS_BY_MODEL = Object.freeze({
+  "claude-sonnet-5": 48, // max 106
+  "gpt-5.6-sol": 92, // max 111
+  "gemini-4-carbon": 435, // max 876
+  "grok-4.7": 1847, // max 3851
+});
+/** Hard cap per call (billed only as generated). 8000, not 4000 (#190): one Grok call in the calibration used
+ *  3851 output tokens, within 4% of the old cap. A reply cut at the cap is lost, and its tokens are still billed. */
+export const JUDGE_MAX_TOKENS = 8000;
 
 const KEY_ENV = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", gemini: "GEMINI_API_KEY", xai: "XAI_API_KEY" };
 const KEY_FILE = "key.json";
@@ -228,12 +236,12 @@ export async function runJudging({ doc, packetHash, outStore, client, models = L
       calls.push({ model, promptChars: buildJudgePrompt({ briefText: briefText.get(pair.briefId), first, second }).length });
     }
   }
-  const estimate = estimateLabCalls({ calls, outputTokensPerCall: JUDGE_OUTPUT_TOKENS_PER_CALL, timestamp });
+  const estimate = estimateLabCalls({ calls, outputTokensPerCall: JUDGE_OUTPUT_TOKENS_BY_MODEL, timestamp });
 
   log(`judge-pairs: ${doc.pairs.length} pair(s), packet ${packetHash.slice(0, 12)}; ${todo.length} judgment(s) to make, ${skipped} already stored`);
   log(`  judges    : ${models.join(", ")}`);
   log(`  calls     : ${estimate.calls}  (2 per judgment, one per left/right order)`);
-  log(`  ESTIMATE  : ${estimate.inputTokens} in / ${estimate.outputTokens} out tokens (${JUDGE_OUTPUT_TOKENS_PER_CALL} output tokens per call), ~$${estimate.totalUsd.toFixed(2)}`);
+  log(`  ESTIMATE  : ${estimate.inputTokens} in / ${estimate.outputTokens} out tokens (measured per-model output means), ~$${estimate.totalUsd.toFixed(2)}`);
   for (const m of estimate.perModel) log(`    ${m.model.padEnd(16)} ${String(m.calls).padStart(4)} calls  ~$${m.usd.toFixed(2)}`);
   if (dryRun) {
     log("--dry-run: nothing was called and nothing was stored.");

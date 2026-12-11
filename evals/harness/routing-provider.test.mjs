@@ -17,7 +17,7 @@ const silent = () => {};
 const LABS = [
   ["claude-sonnet-5", "high"],
   ["gpt-5.6-sol", "high"],
-  ["gemini-4-argon", undefined],
+  ["gemini-4-carbon", undefined],
   ["grok-4.7", undefined],
 ];
 
@@ -131,7 +131,7 @@ describe("RoutingProvider (#190)", () => {
     assert.equal(byLab.openai.body.model, "gpt-5.6-sol");
     assert.equal(byLab.openai.headers.authorization, "Bearer ko");
     assert.equal(byLab.openai.body.reasoning_effort, "high");
-    assert.equal(byLab.gemini.body.model, "gemini-4-argon");
+    assert.equal(byLab.gemini.body.model, "gemini-4-carbon");
     assert.equal(byLab.gemini.headers.authorization, "Bearer kg");
     assert.equal("reasoning_effort" in byLab.gemini.body, false, "an unset effort sends no effort field");
     assert.equal(byLab.xai.body.model, "grok-4.7");
@@ -149,7 +149,7 @@ describe("RoutingProvider (#190)", () => {
       "claude-sonnet-5": { input_tokens: 100, output_tokens: 50 },
       "gpt-5.6-sol": { input_tokens: 100, output_tokens: 50 },
       // reasoning outside completion_tokens is billed (total - prompt)
-      "gemini-4-argon": { input_tokens: 100, output_tokens: 70 },
+      "gemini-4-carbon": { input_tokens: 100, output_tokens: 70 },
       "grok-4.7": { input_tokens: 100, output_tokens: 70 },
     });
   });

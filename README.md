@@ -62,9 +62,23 @@ node evals/judge/select-shortlist.mjs --store <generation-store> --dry-run
 node evals/judge/select-shortlist.mjs --store <generation-store> [--out results-study1d-shortlists] [--seed 1] [--random-control <arm>] [--arms A,B]
 ```
 
-Four selectors, one per lab (`claude-sonnet-5`, `gpt-5.6-sol`, `gemini-4-argon`, `grok-4.7`), each see the brief and the de-identified pool in its own seeded shuffle and return their ten best. Ranks combine by Borda count (10 points for first to 1 for tenth); ties break by a seeded shuffle; if two chosen ideas share a cluster at the registered distance threshold the lower is dropped and the next takes its place. A refused or unparseable reply is recorded and left out of the count, and a pool with fewer than two usable replies is `selection-failed` with no shortlist. `--random-control <arm>` also draws five ideas at random, seeded, from that arm's pool outside the shortlist. Clustering reads the cell's stored embeddings or distances, and needs `VOYAGE_API_KEY` only for a cell that stores neither.
+Four selectors, one per lab (`claude-sonnet-5`, `gpt-5.6-sol`, `gemini-4-carbon`, `grok-4.7`), each see the brief and the de-identified pool in its own seeded shuffle and return their ten best. Ranks combine by Borda count (10 points for first to 1 for tenth); ties break by a seeded shuffle; if two chosen ideas share a cluster at the registered distance threshold the lower is dropped and the next takes its place. A refused or unparseable reply is recorded and left out of the count, and a pool with fewer than two usable replies is `selection-failed` with no shortlist. `--random-control <arm>` also draws five ideas at random, seeded, from that arm's pool outside the shortlist. Clustering reads the cell's stored embeddings or distances, and needs `VOYAGE_API_KEY` only for a cell that stores neither.
 
-Results go to their own store (default `results-study1d-shortlists`), one record per source cell keyed `shortlist|src=<sourceCellKey>`; the generation store is never written. Re-running skips pools already done. Each selector call is metered into the record's `costRows`. A live run needs all four lab keys and refuses to start without them. `--dry-run` prices the plan from `lib/price.mjs` (an estimate: a fixed output allowance per call) and calls and stores nothing. The four-lab call plumbing lives in `evals/judge/lab-call.mjs` for reuse by other judge scripts; the selection rules are in `evals/judge/shortlist.mjs`.
+Results go to their own store (default `results-study1d-shortlists`), one record per source cell keyed `shortlist|src=<sourceCellKey>`; the generation store is never written. Re-running skips pools already done. Each selector call is metered into the record's `costRows`. A live run needs all four lab keys and refuses to start without them. `--dry-run` prices the plan from `lib/price.mjs` and calls and stores nothing. It is an estimate: each selector's output is priced at its measured mean per call from the 2026-12-11 calibration (`SELECTOR_OUTPUT_TOKENS_BY_MODEL` in `evals/judge/lab-call.mjs`, issue #190), and input at 4 characters per token. The four-lab call plumbing lives in `evals/judge/lab-call.mjs` for reuse by other judge scripts; the selection rules are in `evals/judge/shortlist.mjs`.
+
+## Study 1d run (issue #190, Appendix S)
+
+Study 1d is a two-arm probe registered in `docs/PREREGISTRATION.md` Appendix S: `S1D-SOLO60` (one `claude-sonnet-5` call for 60 ideas) against `S1D-PANEL4` (four labs, one persona each, two rounds, a 64-idea pool), on the 24 `biz-*` and `prod-*` briefs at one replicate. `S1D-PANEL4` mixes labs, so it runs with `--no-batch`.
+
+Run it one brief at a time, both arms in the same invocation, so both arms finish a brief before the next brief starts. The runner plans cells arm by arm, so a single invocation over all briefs would run every `S1D-SOLO60` cell first:
+
+```
+for b in <the 24 biz-*/prod-* brief ids>; do
+  node evals/run.mjs --arms S1D-SOLO60,S1D-PANEL4 --briefs "$b" --replicates 1 --no-batch --max-spend 50 --results-dir results-study1d || break
+done
+```
+
+`--max-spend 50` counts the store's total recorded spend across invocations, so the cap holds over the whole loop: once it binds, later invocations admit no new cells. It bounds generation only: `select-shortlist.mjs` and `judge-pairs.mjs` have no spend stop. If the cap halts the run, only briefs complete in both arms are analysed.
 
 ## Judging the packet (issue #209)
 
@@ -91,7 +105,7 @@ node evals/judge/judge-pairs.mjs --pairs packet/pairs.json --dry-run
 node evals/judge/judge-pairs.mjs --pairs packet/pairs.json [--out results-study1d-judgments]
 ```
 
-`claude-sonnet-5`, `gpt-5.6-sol`, `gemini-4-argon` and `grok-4.7` each answer the same three questions on every pair, twice, once in each left/right order. An answer is recorded only when both orders agree; otherwise it is "About the same", so a judge that always says "Left" comes out as "About the same" everywhere. A refusal or an unparseable reply is recorded as missing, never as an answer. The script reads `pairs.json` only and refuses `key.json`. Results go to their own store, one record per pair and judge, with every call metered as a cost row. `--dry-run` prices the plan (an estimate: 1,000 output tokens allowed per call) and calls nothing. A live run needs all four lab keys. Records already stored are skipped on a re-run, including missing ones; use a fresh `--out` to ask again.
+`claude-sonnet-5`, `gpt-5.6-sol`, `gemini-4-carbon` and `grok-4.7` each answer the same three questions on every pair, twice, once in each left/right order. An answer is recorded only when both orders agree; otherwise it is "About the same", so a judge that always says "Left" comes out as "About the same" everywhere. A refusal or an unparseable reply is recorded as missing, never as an answer. The script reads `pairs.json` only and refuses `key.json`. Results go to their own store, one record per pair and judge, with every call metered as a cost row. `--dry-run` prices the plan and calls nothing. It is an estimate: each judge's output is priced at its measured mean per call from the 2026-12-11 calibration (`JUDGE_OUTPUT_TOKENS_BY_MODEL`, issue #190). Each call is capped at 8,000 output tokens (`JUDGE_MAX_TOKENS`). A live run needs all four lab keys. Records already stored are skipped on a re-run, including missing ones; use a fresh `--out` to ask again.
 
 ## Phase 0 — negative controls + DAT replication (issue #48)
 

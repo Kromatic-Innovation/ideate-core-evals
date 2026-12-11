@@ -24,7 +24,7 @@ const EXPECTED_SLOTS = [
   ["weirdo", "grok-4.7", "xai", undefined],
   ["philosopher", "claude-sonnet-5", "anthropic", "high"],
   ["mba", "gpt-5.6-sol", "openai", "high"],
-  ["product-manager", "gemini-4-argon", "gemini", undefined],
+  ["product-manager", "gemini-4-carbon", "gemini", undefined],
 ];
 
 describe("Study 1d arm definitions (#190)", () => {
@@ -62,7 +62,7 @@ describe("Study 1d arm definitions (#190)", () => {
   test("no slot runs at max effort; effort is high only where the lab's accepted values are verified", () => {
     for (const arm of [SOLO, PANEL]) for (const s of arm.slots) assert.notEqual(s.effort, "max");
     for (const s of PANEL.slots) {
-      if (s.model === "grok-4.7" || s.model === "gemini-4-argon") assert.equal("effort" in s, false, `${s.model}: no effort field, vendor default`);
+      if (s.model === "grok-4.7" || s.model === "gemini-4-carbon") assert.equal("effort" in s, false, `${s.model}: no effort field, vendor default`);
       else assert.equal(s.effort, "high");
     }
   });

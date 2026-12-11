@@ -670,7 +670,7 @@
     },
     "S1D-PANEL4": {
       "label": "Study 1d -- four-lab persona panel, two rounds, uniform short idea format",
-      "purpose": "Appendix S. The panel arm of the two-arm Study 1d probe: four slots, one lab each, four of S1C-RICH's stances copied verbatim (poet is left out: it drew the most incoherence flags in Study 1, Appendix N items 11 and 12). The persona-to-lab assignment is FIXED, so persona and lab cannot be separated in this run (a stated limit). Geometry is size 4 x ideasPerAgent 8 x maxRounds 2 = a 64-idea pool: round 2 APPENDS to round 1, and 60 is not divisible by 4 agents x 2 rounds, so 8 per agent per round (not 7 = 56) keeps the pool at or above SOLO60's 60 so the panel does not set the rarefaction floor. Effort is high where the adapter's accepted values are verified first-party (claude-sonnet-5, gpt-5.6-sol); gemini-4-argon and grok-4.7 carry no effort field (vendor default), because neither vendor's accepted values have been checked against the live API. No slot is at max. Mixed-lab, so it runs only under --no-batch (the Gemini and xAI adapters are synchronous only).",
+      "purpose": "Appendix S. The panel arm of the two-arm Study 1d probe: four slots, one lab each, four of S1C-RICH's stances copied verbatim (poet is left out: it drew the most incoherence flags in Study 1, Appendix N items 11 and 12). The persona-to-lab assignment is FIXED, so persona and lab cannot be separated in this run (a stated limit). Geometry is size 4 x ideasPerAgent 8 x maxRounds 2 = a 64-idea pool: round 2 APPENDS to round 1, and 60 is not divisible by 4 agents x 2 rounds, so 8 per agent per round (not 7 = 56) keeps the pool at or above SOLO60's 60 so the panel does not set the rarefaction floor. Effort is high where the adapter's accepted values are verified first-party (claude-sonnet-5, gpt-5.6-sol); gemini-4-carbon and grok-4.7 carry no effort field (vendor default), because neither vendor's accepted values have been checked against the live API (the 2026-12-11 calibration also ran them with no effort set). The Gemini slot is gemini-4-carbon, not the gemini-4-argon first planned: Argon returned HTTP 404 for the study's key (operator decision 2026-12-11, issue #190). No slot is at max. Mixed-lab, so it runs only under --no-batch (the Gemini and xAI adapters are synchronous only).",
       "mode": "panel",
       "personaDisabled": false,
       "ideaFormat": "short",
@@ -699,7 +699,7 @@
         },
         {
           "persona": "product-manager",
-          "model": "gemini-4-argon",
+          "model": "gemini-4-carbon",
           "stance": "PRODUCT-MANAGER: a senior product management specialist. Think in terms of the user's job-to-be-done, the activation and retention loop, and the smallest testable slice. Apply craft knowledge: what actually moves adoption, where teams reliably fool themselves, which discovery method answers which uncertainty. Cite the mechanism -- why this changes behaviour -- not just the tactic. Prefer ideas you could put in front of five users next week and learn something falsifiable from."
         }
       ]

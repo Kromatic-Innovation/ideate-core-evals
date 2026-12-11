@@ -15,7 +15,8 @@ import { makeTempStore } from "../../lib/store.mjs";
 import { LAB_MODEL_IDS, MockLabClient } from "./lab-call.mjs";
 import {
   ANSWERS,
-  JUDGE_OUTPUT_TOKENS_PER_CALL,
+  JUDGE_MAX_TOKENS,
+  JUDGE_OUTPUT_TOKENS_BY_MODEL,
   QUESTIONS,
   buildJudgePrompt,
   combineOrders,
@@ -128,7 +129,7 @@ describe("judging (#209)", () => {
     const failFor = new Map([
       ["claude-sonnet-5", { text: "I can't help with comparing these.", stopReason: "refusal" }],
       ["gpt-5.6-sol", { text: "Left is better, I think." }],
-      ["gemini-4-argon", { ok: false, detail: "transport_error" }],
+      ["gemini-4-carbon", { ok: false, detail: "transport_error" }],
     ]);
     const client = new MockLabClient({ replyFor: (req) => { const s = strongSide(req.prompt); return reply(s, s, s); }, failFor });
     const out = makeTempStore("jp-");
@@ -138,8 +139,8 @@ describe("judging (#209)", () => {
     const states = (m) => out.get(recordKey(HASH, m, "p001")).result.orders.map((o) => o.state);
     assert.deepEqual(states("claude-sonnet-5"), ["refused", "refused"]);
     assert.deepEqual(states("gpt-5.6-sol"), ["unparseable", "unparseable"]);
-    assert.deepEqual(states("gemini-4-argon"), ["error", "error"]);
-    for (const m of ["claude-sonnet-5", "gpt-5.6-sol", "gemini-4-argon"]) {
+    assert.deepEqual(states("gemini-4-carbon"), ["error", "error"]);
+    for (const m of ["claude-sonnet-5", "gpt-5.6-sol", "gemini-4-carbon"]) {
       const rec = out.get(recordKey(HASH, m, "p001"));
       assert.equal(rec.result.state, "missing");
       assert.equal(rec.result.answers, null);
@@ -188,11 +189,29 @@ describe("judging (#209)", () => {
     assert.equal(client.calls.length, 0);
     assert.deepEqual(out.keys(), []);
     assert.equal(r.estimate.calls, 48);
-    assert.equal(r.estimate.outputTokens, 48 * JUDGE_OUTPUT_TOKENS_PER_CALL);
+    // 6 pairs x 2 orders = 12 calls per judge, each priced at that judge's measured mean output (#190).
+    const measured = LAB_MODEL_IDS.reduce((a, m) => a + JUDGE_OUTPUT_TOKENS_BY_MODEL[m], 0);
+    assert.equal(r.estimate.outputTokens, 12 * measured);
+    for (const m of r.estimate.perModel) assert.equal(m.outputTokens, 12 * JUDGE_OUTPUT_TOKENS_BY_MODEL[m.model], m.model);
     assert.ok(r.estimate.totalUsd > 0);
-    assert.ok(lines.some((l) => /ESTIMATE/.test(l) && /1000 output tokens per call/.test(l)));
+    assert.ok(lines.some((l) => /ESTIMATE/.test(l) && /measured per-model output means/.test(l)));
     assert.ok(lines.some((l) => /nothing was called/.test(l)));
     assert.equal(lines.filter((l) => /~\$/.test(l)).length, 5, "a total line and one line per judge");
+  });
+
+  test("the measured output allowances cover every judge, and the cap clears the largest measured reply (#190)", () => {
+    assert.deepEqual(Object.keys(JUDGE_OUTPUT_TOKENS_BY_MODEL).sort(), [...LAB_MODEL_IDS].sort());
+    assert.deepEqual({ ...JUDGE_OUTPUT_TOKENS_BY_MODEL }, { "claude-sonnet-5": 48, "gpt-5.6-sol": 92, "gemini-4-carbon": 435, "grok-4.7": 1847 });
+    assert.equal(JUDGE_MAX_TOKENS, 8000);
+    assert.ok(JUDGE_MAX_TOKENS >= 2 * 3851, "at least twice the largest measured judge reply (Grok, 3851)");
+  });
+
+  test("every judge call is sent with maxTokens JUDGE_MAX_TOKENS", async () => {
+    const client = new MockLabClient({ replyFor: () => reply("Left", "Left", "Left") });
+    const out = makeTempStore("jp-");
+    await runJudging({ doc: pairsDoc(1), packetHash: HASH, outStore: out, client, timestamp: TS });
+    assert.ok(client.calls.length > 0);
+    for (const c of client.calls) assert.equal(c.maxTokens, 8000);
   });
 
   test("a re-run skips judgments already stored (and so does not pay twice)", async () => {

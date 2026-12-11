@@ -24,7 +24,7 @@ import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { ResultsStore } from "../../lib/store.mjs";
 import { BRIEFS } from "../corpus/briefs.mjs";
-import { estimateLabCalls, makeProviderLabClient, LAB_MODEL_IDS } from "./lab-call.mjs";
+import { estimateLabCalls, makeProviderLabClient, LAB_MODEL_IDS, SELECTOR_OUTPUT_TOKENS_BY_MODEL } from "./lab-call.mjs";
 import { DEFAULT_OUT_STORE, SELECTOR_MODELS, selectForCell, presentPool, poolFromCandidates } from "./shortlist.mjs";
 
 const KEY_ENV = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", gemini: "GEMINI_API_KEY", xai: "XAI_API_KEY" };
@@ -83,11 +83,11 @@ export async function runSelection({ srcStore, outStore, briefs, client, embedde
       prompts.push({ model, promptChars: presentPool({ briefText: text, pool, model, sourceKey: t.key, seed }).prompt.length });
     }
   }
-  const estimate = estimateLabCalls({ calls: prompts, timestamp });
+  const estimate = estimateLabCalls({ calls: prompts, outputTokensPerCall: SELECTOR_OUTPUT_TOKENS_BY_MODEL, timestamp });
 
   log(`select-shortlist: ${planned.length} pool(s) to select, ${skipped.length} already done`);
   log(`  selectors : ${LAB_MODEL_IDS.join(", ")}`);
-  log(`  calls     : ${estimate.calls}  (ESTIMATE ${estimate.inputTokens} in / ${estimate.outputTokens} out tokens, ~$${estimate.totalUsd.toFixed(2)})`);
+  log(`  calls     : ${estimate.calls}  (ESTIMATE ${estimate.inputTokens} in / ${estimate.outputTokens} out tokens at the measured per-model output means, ~$${estimate.totalUsd.toFixed(2)})`);
   for (const m of estimate.perModel) log(`    ${m.model.padEnd(16)} ${String(m.calls).padStart(4)} calls  ~$${m.usd.toFixed(2)}`);
   if (randomControl) log(`  control   : 5 random ideas per pool from arm '${randomControl}' (not on the shortlist)`);
   if (dryRun) {
