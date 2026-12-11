@@ -24,6 +24,8 @@ import {
   estimateLabCalls,
   makeProviderLabClient,
   ESTIMATED_OUTPUT_TOKENS_PER_CALL,
+  SELECTOR_OUTPUT_TOKENS_BY_MODEL,
+  LAB_MAX_TOKENS,
 } from "./lab-call.mjs";
 import {
   SHORTLIST_SIZE,
@@ -338,8 +340,9 @@ describe("select-shortlist runSelection and CLI (#208)", () => {
     assert.deepEqual(out.keys(), []);
     assert.equal(r.planned.length, 2, "the failed cell is not planned");
     assert.equal(r.estimate.calls, 8);
+    for (const m of r.estimate.perModel) assert.equal(m.outputTokens, 2 * SELECTOR_OUTPUT_TOKENS_BY_MODEL[m.model], `${m.model} priced at its measured mean`);
     assert.ok(r.estimate.totalUsd > 0);
-    assert.ok(lines.some((l) => /ESTIMATE/.test(l)));
+    assert.ok(lines.some((l) => /ESTIMATE/.test(l) && /measured per-model output means/.test(l)));
     assert.ok(lines.some((l) => /nothing was called/.test(l)));
   });
 
@@ -398,7 +401,7 @@ describe("select-shortlist runSelection and CLI (#208)", () => {
 
 describe("lab-call (#208)", () => {
   test("the four lab models are the registered ones and all are in the rate table", () => {
-    assert.deepEqual([...LAB_MODEL_IDS], ["claude-sonnet-5", "gpt-5.6-sol", "gemini-4-argon", "grok-4.7"]);
+    assert.deepEqual([...LAB_MODEL_IDS], ["claude-sonnet-5", "gpt-5.6-sol", "gemini-4-carbon", "grok-4.7"]);
     for (const m of LAB_MODEL_IDS) assert.ok(RATE_TABLE[m] && RATE_TABLE[m].in > 0, `${m} priced`);
   });
 
@@ -422,7 +425,7 @@ describe("lab-call (#208)", () => {
     const ok = await callLab({ client, model: LAB_MODELS.gemini, prompt: "p", cellKey: "k", timestamp: TS });
     assert.equal(ok.state, "ok");
     assert.equal(ok.lab, "gemini");
-    assert.deepEqual([ok.costRow.model, ok.costRow.input_tokens, ok.costRow.output_tokens, ok.costRow.pricing_regime], ["gemini-4-argon", 100, 30, "single"]);
+    assert.deepEqual([ok.costRow.model, ok.costRow.input_tokens, ok.costRow.output_tokens, ok.costRow.pricing_regime], ["gemini-4-carbon", 100, 30, "single"]);
     const refused = await callLab({ client: new MockLabClient({ replyFor: () => ({ text: "", stopReason: "refusal" }) }), model: LAB_MODELS.xai, prompt: "p", cellKey: "k", timestamp: TS });
     assert.equal(refused.state, "refused");
     assert.ok(refused.costRow, "a refusal is still billed");
@@ -441,6 +444,23 @@ describe("lab-call (#208)", () => {
     assert.ok(Math.abs(e.totalUsd - expected) < 1e-9, `${e.totalUsd} vs ${expected}`);
     assert.equal(e.estimate, true);
     assert.equal(estimateLabCalls({ calls: [], timestamp: TS }).totalUsd, 0);
+  });
+
+  test("estimateLabCalls takes a per-model output map; a model absent from it falls back to the planning allowance (#190)", () => {
+    const e = estimateLabCalls({
+      calls: [{ model: "claude-sonnet-5", promptChars: 400 }, { model: "grok-4.7", promptChars: 400 }, { model: "gpt-5.6-sol", promptChars: 400 }],
+      outputTokensPerCall: { "claude-sonnet-5": 10, "grok-4.7": 500 },
+      timestamp: TS,
+    });
+    const out = Object.fromEntries(e.perModel.map((m) => [m.model, m.outputTokens]));
+    assert.deepEqual(out, { "claude-sonnet-5": 10, "grok-4.7": 500, "gpt-5.6-sol": ESTIMATED_OUTPUT_TOKENS_PER_CALL });
+    assert.equal(e.outputTokens, 10 + 500 + ESTIMATED_OUTPUT_TOKENS_PER_CALL);
+  });
+
+  test("the measured selector output means cover all four labs (#190 calibration)", () => {
+    assert.deepEqual(Object.keys(SELECTOR_OUTPUT_TOKENS_BY_MODEL).sort(), [...LAB_MODEL_IDS].sort());
+    assert.deepEqual({ ...SELECTOR_OUTPUT_TOKENS_BY_MODEL }, { "claude-sonnet-5": 32, "gpt-5.6-sol": 332, "gemini-4-carbon": 1954, "grok-4.7": 9767 });
+    assert.ok(Math.max(...Object.values(SELECTOR_OUTPUT_TOKENS_BY_MODEL)) < LAB_MAX_TOKENS, "the cap clears the largest mean");
   });
 
   test("makeProviderLabClient routes each model to its own lab's endpoint and meters that lab's usage", async () => {
@@ -473,7 +493,7 @@ describe("lab-call (#208)", () => {
     assert.ok(hosts[2].startsWith("generativelanguage."), hosts[2]);
     assert.equal(hosts[3], "api.x.ai");
     assert.equal(rows["claude-sonnet-5"].output_tokens, 7);
-    assert.equal(rows["gemini-4-argon"].output_tokens, 29, "gemini/xai: total - prompt is billed as output (reasoning tokens)");
+    assert.equal(rows["gemini-4-carbon"].output_tokens, 29, "gemini/xai: total - prompt is billed as output (reasoning tokens)");
     assert.equal(rows["grok-4.7"].output_tokens, 29);
     assert.equal(rows["gpt-5.6-sol"].output_tokens, 7);
     for (const row of Object.values(rows)) assert.ok(priceRow(row).total > 0);

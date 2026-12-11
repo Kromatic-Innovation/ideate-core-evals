@@ -156,7 +156,7 @@ const panel = (extra = {}, model = "claude-sonnet-5") => ({
 });
 const solo = (extra = {}) => ({ label: "s", mode: "solo", personaDisabled: false, totalIdeasRequested: 1, slots: [{ persona: "solo", model: "claude-sonnet-5" }], ...extra });
 const mixed = (extra = {}) =>
-  panel({ panel: { size: 4, ideasPerAgent: 1, maxRounds: 2 }, slots: ["claude-sonnet-5", "gpt-5.6-sol", "gemini-4-argon", "grok-4.7"].map((model, i) => ({ persona: `p${i}`, model })), ...extra });
+  panel({ panel: { size: 4, ideasPerAgent: 1, maxRounds: 2 }, slots: ["claude-sonnet-5", "gpt-5.6-sol", "gemini-4-carbon", "grok-4.7"].map((model, i) => ({ persona: `p${i}`, model })), ...extra });
 
 function build(kind, prompts) {
   const common = { corpus: CORPUS, armsConfig: ARMS_CONFIG, fetchImpl: fakeFetch(), sleep: async () => {}, logger: silent, ideateImpl: recordingIdeate(prompts) };

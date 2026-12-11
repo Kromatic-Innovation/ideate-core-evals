@@ -48,7 +48,7 @@ import { priceRow, providerOf, RATE_TABLE } from "../../lib/price.mjs";
 export const LAB_MODELS = Object.freeze({
   anthropic: "claude-sonnet-5",
   openai: "gpt-5.6-sol",
-  gemini: "gemini-4-argon",
+  gemini: "gemini-4-carbon",
   xai: "grok-4.7",
 });
 
@@ -59,11 +59,26 @@ export const LAB_MODEL_IDS = Object.freeze(Object.values(LAB_MODELS));
  *  so this is generous; it is a cap, billed only as generated. */
 export const LAB_MAX_TOKENS = 16000;
 
-/** Planning-only output-token estimate per call, for --dry-run pricing. A
- *  ranking reply is ~60 visible tokens; the rest is headroom for reasoning
- *  that the reasoning labs bill as output. NOT a measurement: a dry-run figure
- *  is an estimate and is labelled as one wherever it is printed. */
+/** Fallback output-token allowance per call, for --dry-run pricing of a model
+ *  with no measured figure below. A ranking reply is ~60 visible tokens; the
+ *  rest is headroom for reasoning that the reasoning labs bill as output. NOT a
+ *  measurement: a dry-run figure is an estimate and is labelled as one
+ *  wherever it is printed. */
 export const ESTIMATED_OUTPUT_TOKENS_PER_CALL = 4000;
+
+/** MEASURED mean output tokens per shortlist-selector call, by model (issue
+ *  #190). From the 2026-12-11 live calibration: real `callLab` calls with the
+ *  repo's own selector prompt at 0cb0454, on two real 60-idea pools (biz-02,
+ *  prod-01 from data/study1-stage1c, ideas trimmed to 55 words), production
+ *  maxTokens, no effort set; 2 calls per model (max in the comment). The
+ *  figures are posted on issue #190. Small sample: an estimate, not a bound.
+ *  Hidden reasoning is billed as output, which is why grok-4.7 is so high. */
+export const SELECTOR_OUTPUT_TOKENS_BY_MODEL = Object.freeze({
+  "claude-sonnet-5": 32, // max 32
+  "gpt-5.6-sol": 332, // max 388
+  "gemini-4-carbon": 1954, // max 2017
+  "grok-4.7": 9767, // max 10731
+});
 
 const REFUSAL_OPENERS = /^\s*(i\s+(can(?:no|')t|can not|won't|will not|am (?:unable|not able))|i'm\s+(sorry|unable|not able)|sorry,|as an ai)/i;
 
@@ -165,7 +180,9 @@ export async function callLab({ client, model, prompt, cellKey, timestamp, maxTo
  *
  * @param {object} o
  *   @param {Array<{model: string, promptChars: number}>} o.calls  one entry per planned call
- *   @param {number} [o.outputTokensPerCall]
+ *   @param {number|Record<string, number>} [o.outputTokensPerCall]
+ *     one figure for every call, or a per-model map; a model absent from the
+ *     map is priced at ESTIMATED_OUTPUT_TOKENS_PER_CALL
  *   @param {string} [o.timestamp]  ISO 8601 the calls would be priced at (dated rate regimes)
  *   @param {object} [o.rateTable]
  * @returns {{ calls: number, inputTokens: number, outputTokens: number, totalUsd: number,
@@ -173,12 +190,17 @@ export async function callLab({ client, model, prompt, cellKey, timestamp, maxTo
  *   estimate: true }}
  */
 export function estimateLabCalls({ calls, outputTokensPerCall = ESTIMATED_OUTPUT_TOKENS_PER_CALL, timestamp = new Date().toISOString(), rateTable = RATE_TABLE }) {
+  const outputFor = (model) => {
+    if (typeof outputTokensPerCall === "number") return outputTokensPerCall;
+    const v = outputTokensPerCall && outputTokensPerCall[model];
+    return Number.isFinite(v) ? v : ESTIMATED_OUTPUT_TOKENS_PER_CALL;
+  };
   const byModel = new Map();
   for (const c of calls) {
     const m = byModel.get(c.model) || { model: c.model, calls: 0, inputTokens: 0, outputTokens: 0 };
     m.calls += 1;
     m.inputTokens += Math.ceil(c.promptChars / 4);
-    m.outputTokens += outputTokensPerCall;
+    m.outputTokens += outputFor(c.model);
     byModel.set(c.model, m);
   }
   const perModel = [];

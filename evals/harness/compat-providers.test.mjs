@@ -22,7 +22,7 @@ const CORPUS = [{ id: "brief-1", text: "Design a better bus stop." }];
 const silentLogger = () => {};
 
 const CASES = [
-  { name: "GeminiProvider", Provider: GeminiProvider, providerId: "gemini", model: "gemini-4-argon", url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", keyEnv: "GEMINI_API_KEY" },
+  { name: "GeminiProvider", Provider: GeminiProvider, providerId: "gemini", model: "gemini-4-carbon", url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", keyEnv: "GEMINI_API_KEY" },
   { name: "XAIProvider", Provider: XAIProvider, providerId: "xai", model: "grok-4.7", url: "https://api.x.ai/v1/chat/completions", keyEnv: "XAI_API_KEY" },
 ];
 

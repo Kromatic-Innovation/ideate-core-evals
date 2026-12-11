@@ -646,6 +646,63 @@
           "effort": "max"
         }
       ]
+    },
+    "S1D-SOLO60": {
+      "label": "Study 1d -- solo comparator, N=60, uniform short idea format",
+      "purpose": "Appendix S. The solo arm of the two-arm Study 1d probe (one call for 60 ideas). S1C-SOLO60's settings (claude-sonnet-5, effort high, the neutral uniformPersona, totalIdeasRequested 60) plus ideaFormat \"short\" (issue #208), so the shortlist a person judges is not decided by idea length or style. A new arm id, not a reuse of S1C-SOLO60, because ideaFormat changes the prompt: the cells are a different measurement.",
+      "mode": "solo",
+      "personaDisabled": true,
+      "totalIdeasRequested": 60,
+      "ideaFormat": "short",
+      "uniformPersona": {
+        "persona": "solo_b",
+        "stance": "No particular perspective is assigned for this task. Approach the brief however you judge best.",
+        "temperature": 0.4,
+        "strategy": "cot"
+      },
+      "slots": [
+        {
+          "persona": "solo",
+          "model": "claude-sonnet-5",
+          "effort": "high"
+        }
+      ]
+    },
+    "S1D-PANEL4": {
+      "label": "Study 1d -- four-lab persona panel, two rounds, uniform short idea format",
+      "purpose": "Appendix S. The panel arm of the two-arm Study 1d probe: four slots, one lab each, four of S1C-RICH's stances copied verbatim (poet is left out: it drew the most incoherence flags in Study 1, Appendix N items 11 and 12). The persona-to-lab assignment is FIXED, so persona and lab cannot be separated in this run (a stated limit). Geometry is size 4 x ideasPerAgent 8 x maxRounds 2 = a 64-idea pool: round 2 APPENDS to round 1, and 60 is not divisible by 4 agents x 2 rounds, so 8 per agent per round (not 7 = 56) keeps the pool at or above SOLO60's 60 so the panel does not set the rarefaction floor. Effort is high where the adapter's accepted values are verified first-party (claude-sonnet-5, gpt-5.6-sol); gemini-4-carbon and grok-4.7 carry no effort field (vendor default), because neither vendor's accepted values have been checked against the live API (the 2026-12-11 calibration also ran them with no effort set). The Gemini slot is gemini-4-carbon, not the gemini-4-argon first planned: Argon returned HTTP 404 for the study's key (operator decision 2026-12-11, issue #190). No slot is at max. Mixed-lab, so it runs only under --no-batch (the Gemini and xAI adapters are synchronous only).",
+      "mode": "panel",
+      "personaDisabled": false,
+      "ideaFormat": "short",
+      "panel": {
+        "size": 4,
+        "ideasPerAgent": 8,
+        "maxRounds": 2
+      },
+      "slots": [
+        {
+          "persona": "weirdo",
+          "model": "grok-4.7",
+          "stance": "WEIRDO: you are constitutionally unable to give an expected answer. Reach for what sounds absurd on first hearing and defensible on second. Take a mechanism from somewhere nobody would look -- a subculture, a failed product, a children's game, an animal behaviour -- and force it onto this brief. If an idea could plausibly appear in a consulting deck, discard it and try again. You are not trying to be useful; you are trying to be unlike. Weird but mechanically coherent beats sensible every time."
+        },
+        {
+          "persona": "philosopher",
+          "model": "claude-sonnet-5",
+          "stance": "PHILOSOPHER: interrogate the question before answering it. What is being assumed about who wants this, what counts as success, and why the current framing feels natural? Name the assumption, then generate the idea that becomes obvious once the assumption is dropped. Work from first principles and from the definition of the thing, not from what similar organisations do. An idea that reframes the problem is worth more here than one that solves it as stated.",
+          "effort": "high"
+        },
+        {
+          "persona": "mba",
+          "model": "gpt-5.6-sol",
+          "stance": "MBA: you think in markets, margins, and defensibility. Where is the willingness to pay, what is the acquisition channel, and what makes this hard to copy in eighteen months? Favour ideas with a clear unit-economic story and a named customer segment. Reach for the proven playbook -- pricing changes, channel partnerships, segmentation, bundling -- and apply it precisely. Be the disciplined, conventional voice; do not try to be surprising.",
+          "effort": "high"
+        },
+        {
+          "persona": "product-manager",
+          "model": "gemini-4-carbon",
+          "stance": "PRODUCT-MANAGER: a senior product management specialist. Think in terms of the user's job-to-be-done, the activation and retention loop, and the smallest testable slice. Apply craft knowledge: what actually moves adoption, where teams reliably fool themselves, which discovery method answers which uncertainty. Cite the mechanism -- why this changes behaviour -- not just the tactic. Prefer ideas you could put in front of five users next week and learn something falsifiable from."
+        }
+      ]
     }
   }
 }
