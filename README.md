@@ -66,6 +66,33 @@ Four selectors, one per lab (`claude-sonnet-5`, `gpt-5.6-sol`, `gemini-4-argon`,
 
 Results go to their own store (default `results-study1d-shortlists`), one record per source cell keyed `shortlist|src=<sourceCellKey>`; the generation store is never written. Re-running skips pools already done. Each selector call is metered into the record's `costRows`. A live run needs all four lab keys and refuses to start without them. `--dry-run` prices the plan from `lib/price.mjs` (an estimate: a fixed output allowance per call) and calls and stores nothing. The four-lab call plumbing lives in `evals/judge/lab-call.mjs` for reuse by other judge scripts; the selection rules are in `evals/judge/shortlist.mjs`.
 
+## Judging the packet (issue #209)
+
+Study 1d is judged head to head, blind, by a person and by four machine judges on the same pairs.
+
+**Build it.** Needs the shortlist store from `select-shortlist.mjs`, run with `--random-control <control arm>` so the control arm has a random control set:
+
+```
+node scripts/build-judging-packet.mjs --shortlists results-study1d-shortlists --treatment <arm> --control <arm> --out packet [--seed 1] [--replicate 0]
+```
+
+For each brief with a selected shortlist in both arms it makes five main pairs (a treatment shortlist idea against a control shortlist idea, matched at random) and two check pairs (a control shortlist idea against an idea from the control arm's random control set): 24 briefs give 168 pairs. A brief where either arm is `selection-failed` or missing gets no pairs and is listed in the build output. A selected control arm with no random control set stops the build, and so does more than one replicate per arm and brief unless `--replicate` picks one. Left/right and the order within a brief are seeded.
+
+The output directory holds three files. `packet.html` and `pairs.json` carry no arm, persona or model. `key.json` maps each pair id to arm, persona, generating model, pair type and side: keep it for the analysis and never send it to a judge.
+
+**Open it.** Send a judge `packet.html` only. It is one file with no network use: double-click it, or open it from disk in any current browser, on a laptop or a phone. The judge enters a name once, then answers three questions per pair (Left, Right or About the same), and can tick "This one doesn't make sense" under either idea. Progress is saved in the browser as they go, so closing the tab and reopening the same file resumes at the same pair; Back changes earlier answers. "I can't judge this brief" skips the rest of that brief and records the skip. About an hour for 168 pairs.
+
+**Collect the answers.** "Download answers" (at the end, or from the menu at any time) saves `answers-<judge>.json`, with the judge name, a packet hash and, per pair, the three answers, both flags, the skip state and seconds spent. Put each judge's file in the study's data directory next to `pairs.json` and `key.json`; the packet hash ties it to the packet that was judged.
+
+**Machine judges.**
+
+```
+node evals/judge/judge-pairs.mjs --pairs packet/pairs.json --dry-run
+node evals/judge/judge-pairs.mjs --pairs packet/pairs.json [--out results-study1d-judgments]
+```
+
+`claude-sonnet-5`, `gpt-5.6-sol`, `gemini-4-argon` and `grok-4.7` each answer the same three questions on every pair, twice, once in each left/right order. An answer is recorded only when both orders agree; otherwise it is "About the same", so a judge that always says "Left" comes out as "About the same" everywhere. A refusal or an unparseable reply is recorded as missing, never as an answer. The script reads `pairs.json` only and refuses `key.json`. Results go to their own store, one record per pair and judge, with every call metered as a cost row. `--dry-run` prices the plan (an estimate: 1,000 output tokens allowed per call) and calls nothing. A live run needs all four lab keys. Records already stored are skipped on a re-run, including missing ones; use a fresh `--out` to ask again.
+
 ## Phase 0 — negative controls + DAT replication (issue #48)
 
 §8.3 registers Phase 0 as the study's first gate: **"all controls pass, or stop."** It is wired and has been run against the live Voyage-4-lite embedder:
