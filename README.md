@@ -51,6 +51,21 @@ Gemini and xAI (issue #188) reuse the OpenAI adapter against each vendor's OpenA
 
 `--dry-run` prints the projection's **upper bound** next to the point estimate whenever the store cannot calibrate the planned arms. The point estimate is then a floor. The upper bound is the figure `--max-spend` admission actually prices cells at, so size a registration's replicate count against it.
 
+## Study 1d: uniform idea format and blind shortlists (issue #208)
+
+**Idea format.** An arm in `arms.config.json` may carry `"ideaFormat": "short"`. Every round, solo or panel, then asks for each idea as a title of at most 8 words plus a description of at most 2 sentences and 50 words, written `Title: description` inside the same `{"text": ...}` reply. An arm without the field sends the prompt it always did, byte for byte. An unknown value is a hard error, not a silent fallback. The limits are instructions only: no idea is truncated or rejected for length, and every stored candidate carries a `wordCount` so the analysis can report words per idea by arm. The field sits in `arms.config.json`, so changing it moves `armsConfigHash` and marks earlier cells stale; `harnessVersion` and `promptHash` are deliberately not bumped, because arms without the field run exactly as before.
+
+**Blind shortlists.** `evals/judge/select-shortlist.mjs` turns each completed pool (about 60 ideas) into a shortlist of five:
+
+```
+node evals/judge/select-shortlist.mjs --store <generation-store> --dry-run
+node evals/judge/select-shortlist.mjs --store <generation-store> [--out results-study1d-shortlists] [--seed 1] [--random-control <arm>] [--arms A,B]
+```
+
+Four selectors, one per lab (`claude-sonnet-5`, `gpt-5.6-sol`, `gemini-4-argon`, `grok-4.7`), each see the brief and the de-identified pool in its own seeded shuffle and return their ten best. Ranks combine by Borda count (10 points for first to 1 for tenth); ties break by a seeded shuffle; if two chosen ideas share a cluster at the registered distance threshold the lower is dropped and the next takes its place. A refused or unparseable reply is recorded and left out of the count, and a pool with fewer than two usable replies is `selection-failed` with no shortlist. `--random-control <arm>` also draws five ideas at random, seeded, from that arm's pool outside the shortlist. Clustering reads the cell's stored embeddings or distances, and needs `VOYAGE_API_KEY` only for a cell that stores neither.
+
+Results go to their own store (default `results-study1d-shortlists`), one record per source cell keyed `shortlist|src=<sourceCellKey>`; the generation store is never written. Re-running skips pools already done. Each selector call is metered into the record's `costRows`. A live run needs all four lab keys and refuses to start without them. `--dry-run` prices the plan from `lib/price.mjs` (an estimate: a fixed output allowance per call) and calls and stores nothing. The four-lab call plumbing lives in `evals/judge/lab-call.mjs` for reuse by other judge scripts; the selection rules are in `evals/judge/shortlist.mjs`.
+
 ## Phase 0 — negative controls + DAT replication (issue #48)
 
 §8.3 registers Phase 0 as the study's first gate: **"all controls pass, or stop."** It is wired and has been run against the live Voyage-4-lite embedder:
