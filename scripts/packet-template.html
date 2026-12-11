@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Judging packet</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fafafa; --card: #ffffff; --line: #8a8a8a; --accent: #0b57d0; --accent-fg: #ffffff; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #f0f0f0; --bg: #161616; --card: #202020; --line: #777777; --accent: #8ab4f8; --accent-fg: #101010; } }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 18px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--fg); background: var(--bg); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  main { max-width: 60rem; margin: 0 auto; padding: 16px; }
+  h1, h2 { font-size: 1.1rem; margin: 0; }
+  p { margin: 0 0 12px; overflow-wrap: anywhere; }
+  button, input[type=text] { font: inherit; color: inherit; }
+  button { min-height: 48px; min-width: 48px; padding: 8px 18px; border: 2px solid var(--line); border-radius: 8px; background: var(--card); cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  input[type=text] { width: 100%; min-height: 48px; padding: 8px 12px; border: 2px solid var(--line); border-radius: 8px; background: var(--card); }
+  :focus-visible, label:focus-within { outline: 4px solid var(--accent); outline-offset: 2px; }
+  #menu { position: absolute; right: 16px; top: 62px; z-index: 5; padding: 12px; border: 2px solid var(--line); border-radius: 8px; background: var(--card); display: flex; flex-direction: column; gap: 8px; }
+  .brief { padding: 12px 16px; margin-bottom: 16px; border-left: 6px solid var(--accent); background: var(--card); }
+  .brief h2 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px; }
+  .ideas { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  .idea { padding: 12px 16px; border: 2px solid var(--line); border-radius: 8px; background: var(--card); display: flex; flex-direction: column; gap: 8px; }
+  .idea h2 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.05em; }
+  .idea p.text { white-space: pre-wrap; flex: 1; }
+  .flag { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 8px; border-radius: 8px; }
+  .flag input { width: 28px; height: 28px; flex: none; }
+  fieldset { border: 0; margin: 0 0 16px; padding: 0; }
+  legend { font-weight: 600; margin-bottom: 8px; padding: 0; }
+  .choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .choices label { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; padding: 6px 10px; border: 2px solid var(--line); border-radius: 8px; background: var(--card); text-align: center; cursor: pointer; }
+  .choices input { width: 24px; height: 24px; flex: none; }
+  .choices label:has(input:checked) { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .nav { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .note { font-size: 0.9rem; opacity: 0.85; }
+  @media (max-width: 700px) {
+    body { font-size: 17px; }
+    .ideas { grid-template-columns: 1fr; }
+    .choices { grid-template-columns: 1fr; }
+    .nav button { flex: 1 1 100%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <strong id="progress" aria-live="polite">Judging packet</strong>
+  <button type="button" id="menu-btn" aria-expanded="false" aria-controls="menu">Menu</button>
+</header>
+<div id="menu" hidden>
+  <button type="button" id="menu-download">Download answers</button>
+  <button type="button" id="menu-close">Close menu</button>
+</div>
+<main>
+  <p id="status" class="note" role="status" hidden></p>
+
+  <section id="screen-name" hidden>
+    <h1>Before you start</h1>
+    <p>You will see pairs of ideas for the same brief and say which is more original, which is more feasible, and which you would rather take into testing. Your answers are saved in this browser as you go, so you can close the tab and come back to the same pair.</p>
+    <form id="name-form">
+      <p><label for="judge-name">Your name</label></p>
+      <p><input type="text" id="judge-name" autocomplete="name" required></p>
+      <button type="submit" class="primary" id="start-btn">Start</button>
+    </form>
+  </section>
+
+  <section id="screen-pair" hidden>
+    <div class="brief"><h2 tabindex="-1" id="brief-heading">Brief</h2><p id="brief-text"></p></div>
+    <p class="note">Left is the idea on the left, or the upper one on a narrow screen.</p>
+    <div class="ideas">
+      <div class="idea"><h2>Left</h2><p class="text" id="idea-left"></p>
+        <label class="flag"><input type="checkbox" id="flag-left"><span>This one doesn't make sense</span></label></div>
+      <div class="idea"><h2>Right</h2><p class="text" id="idea-right"></p>
+        <label class="flag"><input type="checkbox" id="flag-right"><span>This one doesn't make sense</span></label></div>
+    </div>
+    <fieldset><legend>Which is more original?</legend><div class="choices" id="choices-original"></div></fieldset>
+    <fieldset><legend>Which is more feasible?</legend><div class="choices" id="choices-feasible"></div></fieldset>
+    <fieldset><legend>Which would you rather take into testing?</legend><div class="choices" id="choices-testing"></div></fieldset>
+    <p id="hint" class="note" aria-live="polite"></p>
+    <p id="skip-note" class="note" hidden>You skipped this brief. Answer here to include this pair, or press Next to carry on.</p>
+    <div class="nav">
+      <button type="button" id="back-btn">Back</button>
+      <button type="button" id="next-btn" class="primary">Next</button>
+      <button type="button" id="skip-btn">I can't judge this brief</button>
+    </div>
+  </section>
+
+  <section id="screen-end" hidden>
+    <h1>All pairs reached</h1>
+    <p id="end-summary"></p>
+    <p>Download your answers and send the file back. You can still go Back and change any answer first.</p>
+    <div class="nav">
+      <button type="button" id="end-back">Back</button>
+      <button type="button" id="end-download" class="primary">Download answers</button>
+    </div>
+  </section>
+</main>
+<script type="application/json" id="packet-data">__PACKET_JSON__</script>
+<script>
+"use strict";
+// ---- State machine: pure functions over plain data (no DOM) ---------------
+var QUESTIONS = [
+  { id: "original", text: "Which is more original?" },
+  { id: "feasible", text: "Which is more feasible?" },
+  { id: "testing", text: "Which would you rather take into testing?" }
+];
+var CHOICES = ["Left", "Right", "About the same"];
+
+function blankAnswer() {
+  return { original: null, feasible: null, testing: null, leftNonsense: false, rightNonsense: false, skipped: false, ms: 0 };
+}
+function newState(packet) {
+  var answers = {};
+  packet.pairs.forEach(function (p) { answers[p.id] = blankAnswer(); });
+  return { v: 1, hash: packet.hash, judge: "", idx: 0, answers: answers, t0: null };
+}
+function restoreState(raw, packet) {
+  var s;
+  try { s = JSON.parse(raw); } catch (e) { return null; }
+  if (!s || s.v !== 1 || s.hash !== packet.hash || typeof s.judge !== "string" || !Number.isInteger(s.idx) || !s.answers) return null;
+  if (s.idx < 0 || s.idx > packet.pairs.length) return null;
+  for (var i = 0; i < packet.pairs.length; i++) if (!s.answers[packet.pairs[i].id]) return null;
+  s.t0 = null;
+  return s;
+}
+function currentPair(state, packet) { return state.idx < packet.pairs.length ? packet.pairs[state.idx] : null; }
+function isComplete(a) { return a.original !== null && a.feasible !== null && a.testing !== null; }
+function canAdvance(a) { return a.skipped || isComplete(a); }
+// Add the time since the clock last ticked to the pair on screen, then restart the clock.
+function accrue(state, packet, now) {
+  var p = currentPair(state, packet);
+  if (state.t0 !== null && p) state.answers[p.id].ms += Math.max(0, now - state.t0);
+  state.t0 = now;
+}
+function pauseClock(state, packet, now) { accrue(state, packet, now); state.t0 = null; }
+function startClock(state, now) { if (state.t0 === null) state.t0 = now; }
+function setJudge(state, name, now) { state.judge = name; state.t0 = now; }
+function setAnswer(state, packet, qid, value, now) {
+  var p = currentPair(state, packet);
+  if (!p || !QUESTIONS.some(function (q) { return q.id === qid; }) || CHOICES.indexOf(value) < 0) return false;
+  accrue(state, packet, now);
+  state.answers[p.id][qid] = value;
+  state.answers[p.id].skipped = false;
+  return true;
+}
+function setFlag(state, packet, side, on, now) {
+  var p = currentPair(state, packet);
+  if (!p || (side !== "left" && side !== "right")) return false;
+  accrue(state, packet, now);
+  state.answers[p.id][side + "Nonsense"] = !!on;
+  return true;
+}
+function goNext(state, packet, now) {
+  var p = currentPair(state, packet);
+  if (!p || !canAdvance(state.answers[p.id])) return false;
+  accrue(state, packet, now);
+  state.idx += 1;
+  return true;
+}
+function goBack(state, packet, now) {
+  if (state.idx <= 0) return false;
+  accrue(state, packet, now);
+  state.idx -= 1;
+  return true;
+}
+// Skip the rest of the brief on screen: this pair and every later pair of the same brief.
+function skipBrief(state, packet, now) {
+  var p = currentPair(state, packet);
+  if (!p) return false;
+  accrue(state, packet, now);
+  var i = state.idx;
+  while (i < packet.pairs.length && packet.pairs[i].briefId === p.briefId) {
+    state.answers[packet.pairs[i].id].skipped = true;
+    i += 1;
+  }
+  state.idx = i;
+  return true;
+}
+function safeName(judge) {
+  var s = String(judge).trim().replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+  return s === "" ? "judge" : s;
+}
+function fileName(judge) { return "answers-" + safeName(judge) + ".json"; }
+function buildAnswers(state, packet, now) {
+  accrue(state, packet, now);
+  var answered = 0;
+  var pairs = packet.pairs.map(function (p) {
+    var a = state.answers[p.id];
+    if (isComplete(a)) answered += 1;
+    return {
+      pairId: p.id, briefId: p.briefId,
+      original: a.original, feasible: a.feasible, testing: a.testing,
+      leftNonsense: a.leftNonsense, rightNonsense: a.rightNonsense,
+      skipped: a.skipped, seconds: Math.round(a.ms / 100) / 10
+    };
+  });
+  return {
+    version: 1, judge: state.judge, packetHash: packet.hash,
+    exportedAt: new Date(now).toISOString(),
+    pairsTotal: packet.pairs.length, pairsAnswered: answered, pairs: pairs
+  };
+}
+
+// ---- Screen wiring: thin, only touches elements that already exist --------
+var packet = (function () {
+  var raw = JSON.parse(document.getElementById("packet-data").textContent);
+  return { hash: raw.packetHash, briefs: raw.data.briefs, pairs: raw.data.pairs };
+})();
+var briefText = {};
+packet.briefs.forEach(function (b) { briefText[b.id] = b.text; });
+var STORE_KEY = "judging-packet-" + packet.hash;
+var storageOk = true;
+var state = null;
+
+function $(id) { return document.getElementById(id); }
+function now() { return Date.now(); }
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state, function (k, v) { return k === "t0" ? undefined : v; })); }
+  catch (e) { storageOk = false; showStatus("This browser cannot save progress. Download your answers before closing the tab."); }
+}
+function load() {
+  try { var raw = localStorage.getItem(STORE_KEY); return raw ? restoreState(raw, packet) : null; }
+  catch (e) { storageOk = false; return null; }
+}
+function showStatus(text) { $("status").textContent = text; $("status").hidden = text === ""; }
+
+function buildChoices() {
+  QUESTIONS.forEach(function (q) {
+    var holder = $("choices-" + q.id);
+    CHOICES.forEach(function (c, i) {
+      var label = document.createElement("label");
+      var input = document.createElement("input");
+      input.type = "radio"; input.name = "q-" + q.id; input.value = c; input.id = "r-" + q.id + "-" + i;
+      input.addEventListener("change", function () {
+        if (!input.checked) return;
+        if (setAnswer(state, packet, q.id, c, now())) { save(); render(); }
+      });
+      var span = document.createElement("span");
+      span.textContent = c;
+      label.appendChild(input); label.appendChild(span);
+      holder.appendChild(label);
+    });
+  });
+}
+
+function show(which) {
+  ["name", "pair", "end"].forEach(function (s) { $("screen-" + s).hidden = s !== which; });
+}
+function render() {
+  var p = currentPair(state, packet);
+  if (state.judge === "") {
+    show("name"); $("progress").textContent = "Judging packet";
+    return;
+  }
+  if (!p) {
+    show("end");
+    var done = 0, skipped = 0;
+    packet.pairs.forEach(function (q) { var a = state.answers[q.id]; if (isComplete(a)) done += 1; else if (a.skipped) skipped += 1; });
+    $("end-summary").textContent = done + " of " + packet.pairs.length + " pairs answered" + (skipped ? ", " + skipped + " skipped" : "") + ".";
+    $("progress").textContent = "Done, " + packet.pairs.length + " pairs";
+    return;
+  }
+  var a = state.answers[p.id];
+  show("pair");
+  $("progress").textContent = "Pair " + (state.idx + 1) + " of " + packet.pairs.length;
+  $("brief-text").textContent = briefText[p.briefId];
+  $("idea-left").textContent = p.left;
+  $("idea-right").textContent = p.right;
+  $("flag-left").checked = a.leftNonsense;
+  $("flag-right").checked = a.rightNonsense;
+  QUESTIONS.forEach(function (q) {
+    CHOICES.forEach(function (c, i) { $("r-" + q.id + "-" + i).checked = a[q.id] === c; });
+  });
+  var ok = canAdvance(a);
+  $("next-btn").disabled = !ok;
+  $("next-btn").textContent = state.idx === packet.pairs.length - 1 ? "Finish" : "Next";
+  $("back-btn").disabled = state.idx === 0;
+  $("hint").textContent = ok ? "" : "Answer all three questions to continue.";
+  $("skip-note").hidden = !a.skipped;
+}
+function focusTop() { var h = $("brief-heading"); if (h && h.focus) h.focus(); }
+
+function download() {
+  var data = buildAnswers(state, packet, now());
+  var blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url; a.download = fileName(state.judge);
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  save();
+}
+function step(fn) { if (fn(state, packet, now())) { save(); render(); focusTop(); } }
+
+function init() {
+  buildChoices();
+  state = load() || newState(packet);
+  if (!storageOk) showStatus("This browser cannot save progress. Download your answers before closing the tab.");
+  if (state.judge !== "") {
+    startClock(state, now());
+    if (storageOk) showStatus("Welcome back, " + state.judge + ". Your earlier answers are kept.");
+  }
+  $("name-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var name = $("judge-name").value.trim();
+    if (name === "") return;
+    setJudge(state, name, now()); showStatus(""); save(); render(); focusTop();
+  });
+  $("flag-left").addEventListener("change", function () { setFlag(state, packet, "left", $("flag-left").checked, now()); save(); });
+  $("flag-right").addEventListener("change", function () { setFlag(state, packet, "right", $("flag-right").checked, now()); save(); });
+  $("next-btn").addEventListener("click", function () { step(goNext); });
+  $("back-btn").addEventListener("click", function () { step(goBack); });
+  $("end-back").addEventListener("click", function () { step(goBack); });
+  $("skip-btn").addEventListener("click", function () { step(skipBrief); });
+  $("menu-btn").addEventListener("click", function () {
+    var open = $("menu").hidden;
+    $("menu").hidden = !open; $("menu-btn").setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  $("menu-close").addEventListener("click", function () { $("menu").hidden = true; $("menu-btn").setAttribute("aria-expanded", "false"); });
+  $("menu-download").addEventListener("click", download);
+  $("end-download").addEventListener("click", download);
+  document.addEventListener("visibilitychange", function () {
+    if (state.judge === "") return;
+    if (document.visibilityState === "hidden") { pauseClock(state, packet, now()); save(); }
+    else startClock(state, now());
+  });
+  if (state.judge !== "") $("judge-name").value = state.judge;
+  render();
+}
+init();
+</script>
+</body>
+</html>
