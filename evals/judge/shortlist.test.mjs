@@ -467,7 +467,11 @@ describe("lab-call (#208)", () => {
       rows[model] = r.costRow;
     }
     assert.deepEqual(hits.map((h) => h[1]), [...LAB_MODEL_IDS]);
-    assert.ok(hits[0][0].includes("api.anthropic.com") && hits[1][0].includes("api.openai.com") && hits[2][0].includes("generativelanguage") && hits[3][0].includes("api.x.ai"));
+    const hosts = hits.map((h) => new URL(h[0]).hostname);
+    assert.equal(hosts[0], "api.anthropic.com");
+    assert.equal(hosts[1], "api.openai.com");
+    assert.ok(hosts[2].startsWith("generativelanguage."), hosts[2]);
+    assert.equal(hosts[3], "api.x.ai");
     assert.equal(rows["claude-sonnet-5"].output_tokens, 7);
     assert.equal(rows["gemini-4-argon"].output_tokens, 29, "gemini/xai: total - prompt is billed as output (reasoning tokens)");
     assert.equal(rows["grok-4.7"].output_tokens, 29);
