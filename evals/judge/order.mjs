@@ -37,7 +37,7 @@
  * @param {number} seed  a 32-bit integer seed
  * @returns {() => number}
  */
-function mulberry32(seed) {
+export function mulberry32(seed) {
   let a = seed >>> 0;
   return function next() {
     a |= 0;
@@ -75,4 +75,23 @@ export function orderCandidates(candidates, seed) {
     [out[i], out[j]] = [out[j], out[i]];
   }
   return out;
+}
+
+/**
+ * Derive a stable 32-bit integer seed from string/number parts (issue #208):
+ * lets a caller key a shuffle to (purpose, model, source cell, base seed)
+ * without hand-rolling a hash. Pure and deterministic; the parts are joined
+ * with an unambiguous separator so ("a","bc") and ("ab","c") differ.
+ *
+ * @param {...(string|number)} parts
+ * @returns {number} uint32 usable as an `orderCandidates` seed
+ */
+export function seedFromParts(...parts) {
+  let h = 0x811c9dc5; // FNV-1a, 32-bit
+  const text = parts.map((p) => String(p)).join("\u0000");
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
 }

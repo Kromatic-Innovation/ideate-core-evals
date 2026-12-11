@@ -42,6 +42,8 @@ import { FAILURE_KINDS } from "../../lib/accounting.mjs";
 import {
   buildRound1Prompt,
   buildRound2Prompt,
+  resolveIdeaFormat,
+  withWordCounts,
   maxTokensForIdeas,
   salvageCandidateArray,
 } from "./prompts.mjs";
@@ -1175,7 +1177,7 @@ export class AnthropicBatchProvider {
     let ideateResult;
     try {
       ideateResult = await this.ideateImpl(
-        { context: { slug: cell.briefId, brief: brief.text } },
+        { context: { slug: cell.briefId, brief: brief.text, ...ideaFormatContext(arm) } },
         {
           complete,
           buildRound1Prompt,
@@ -1282,7 +1284,7 @@ export class AnthropicBatchProvider {
 
     return {
       terminalState: "completed",
-      result: { candidates, agents: ideateResult.agents, meta: ideateResult.meta },
+      result: { candidates: withWordCounts(candidates), agents: ideateResult.agents, meta: ideateResult.meta },
       tokens: { tokens_by_model: tokensByModel },
       diagnostics,
     };
@@ -1992,6 +1994,7 @@ export function buildIdeateRounds(maxRounds, sharing) {
 }
 
 export function resolveIdeateAgents(arm, armsConfig) {
+  resolveIdeaFormat(arm && arm.ideaFormat); // throws on an unknown value (#208); absent is fine
   if (!arm) throw new Error("resolveIdeateAgents: arm is required");
   // Resolved ABOVE the mode branch on purpose. `personaDisabled` means the same
   // thing on a solo arm as on a panel one, and a flag that quietly applies in
@@ -2075,6 +2078,17 @@ export function resolveIdeateAgents(arm, armsConfig) {
     maxRounds: panel.maxRounds,
     sharing: panel.sharing,
   };
+}
+
+/**
+ * The `context` fragment that carries an arm's `ideaFormat` (issue #208) to the
+ * prompt builders. EMPTY for an arm without the field, so the context handed to
+ * ideate-core -- and therefore every prompt -- is byte-identical to before.
+ * @param {object} [arm]
+ * @returns {{ideaFormat?: string}}
+ */
+export function ideaFormatContext(arm) {
+  return arm && arm.ideaFormat !== undefined ? { ideaFormat: arm.ideaFormat } : {};
 }
 
 /**
@@ -2617,7 +2631,7 @@ export class OpenAIBatchProvider {
     let ideateResult;
     try {
       ideateResult = await this.ideateImpl(
-        { context: { slug: cell.briefId, brief: brief.text } },
+        { context: { slug: cell.briefId, brief: brief.text, ...ideaFormatContext(arm) } },
         {
           complete,
           buildRound1Prompt,
@@ -2675,7 +2689,7 @@ export class OpenAIBatchProvider {
       };
     }
 
-    return { terminalState: "completed", result: { candidates, agents: ideateResult.agents, meta: ideateResult.meta }, tokens: { tokens_by_model: tokensByModel }, diagnostics };
+    return { terminalState: "completed", result: { candidates: withWordCounts(candidates), agents: ideateResult.agents, meta: ideateResult.meta }, tokens: { tokens_by_model: tokensByModel }, diagnostics };
   }
 
   // ── single mode: POST /v1/chat/completions directly ──────────────────────
@@ -3309,7 +3323,7 @@ export class RoutingProvider {
     let ideateResult;
     try {
       ideateResult = await this.ideateImpl(
-        { context: { slug: cell.briefId, brief: brief.text } },
+        { context: { slug: cell.briefId, brief: brief.text, ...ideaFormatContext(arm) } },
         {
           complete,
           buildRound1Prompt,
@@ -3345,7 +3359,7 @@ export class RoutingProvider {
         meta: ideateResult.meta,
       };
     }
-    return { terminalState: "completed", result: { candidates, agents: ideateResult.agents, meta: ideateResult.meta }, tokens: { tokens_by_model: tokensByModel }, diagnostics };
+    return { terminalState: "completed", result: { candidates: withWordCounts(candidates), agents: ideateResult.agents, meta: ideateResult.meta }, tokens: { tokens_by_model: tokensByModel }, diagnostics };
   }
 }
 

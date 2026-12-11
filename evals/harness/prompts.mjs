@@ -40,6 +40,67 @@
 
 import { createHash } from "node:crypto";
 
+// ── ideaFormat: the uniform idea format (issue #208, Study 1d) ───────────────
+//
+// Study 1 let each arm write in its own register (the panel in paragraphs, the
+// solo call in one-liners), so a blind reader separated the arms on style
+// alone (docs/PREREGISTRATION.md Appendix N item 11). An arm-level
+// `ideaFormat` field in arms.config.json makes EVERY round of EVERY agent, solo
+// or panel, write in one short shape. It reaches the builders as
+// `context.ideaFormat` (ideate-core hands `context` to both builders untouched,
+// round 2 included), set by each provider from `arm.ideaFormat`.
+//
+// ABSENT field = today's prompt, byte for byte (pinned in prompts.test.mjs). A
+// present but unknown value THROWS: a typo must not silently fall back to the
+// legacy prompt and so mislabel what the arm measured.
+//
+// The reply container is unchanged -- still `{"text": "..."}`, because
+// ideate-core's buildCandidate requires that string -- the title and the
+// description live inside `text` as "Title: description".
+//
+// Limits are INSTRUCTIONS, not filters: nothing downstream truncates or rejects
+// an idea for length. Each stored candidate carries its `wordCount` instead
+// (wordCount() below), so the analysis can report words per idea by arm.
+export const MAX_TITLE_WORDS = 8;
+export const MAX_DESCRIPTION_SENTENCES = 2;
+export const MAX_DESCRIPTION_WORDS = 50;
+
+export const IDEA_FORMATS = Object.freeze({
+  short: Object.freeze({
+    replyShape:
+      `<the idea as a title, a colon, then a description: a title of at most ${MAX_TITLE_WORDS} words, then a ` +
+      `description of at most ${MAX_DESCRIPTION_SENTENCES} sentences and ${MAX_DESCRIPTION_WORDS} words>`,
+    rule:
+      `IDEA FORMAT: write every idea in the same short format -- a title of at most ${MAX_TITLE_WORDS} words, ` +
+      `then a description of at most ${MAX_DESCRIPTION_SENTENCES} sentences and ${MAX_DESCRIPTION_WORDS} words, ` +
+      `written as "Title: description". Do not exceed these limits and do not add anything else to an idea.\n\n`,
+  }),
+});
+
+/** Resolve a `context.ideaFormat` / `arm.ideaFormat` value; undefined -> null (legacy prompt). */
+export function resolveIdeaFormat(ideaFormat) {
+  if (ideaFormat === undefined) return null;
+  if (typeof ideaFormat !== "string" || !Object.prototype.hasOwnProperty.call(IDEA_FORMATS, ideaFormat)) {
+    throw new Error(
+      `ideaFormat: unknown value ${JSON.stringify(ideaFormat)} -- expected one of ${Object.keys(IDEA_FORMATS).map((k) => JSON.stringify(k)).join(", ")}, or omit the field`,
+    );
+  }
+  return IDEA_FORMATS[ideaFormat];
+}
+
+/** Whitespace-delimited word count of an idea's text. Pure measurement; never gates anything. */
+export function wordCount(text) {
+  if (typeof text !== "string") return 0;
+  const t = text.trim();
+  return t === "" ? 0 : t.split(/\s+/).length;
+}
+
+/** Stamp `wordCount` on each candidate that has a string `.text`; never mutates, never drops one. */
+export function withWordCounts(candidates) {
+  if (!Array.isArray(candidates)) return candidates;
+  return candidates.map((c) => (c && typeof c === "object" && typeof c.text === "string" ? { ...c, wordCount: wordCount(c.text) } : c));
+}
+
 /**
  * Round-1 (independent, "blind") prompt. Called once per agent -- no other
  * agent's output is visible here, which is the point (independence).
@@ -55,6 +116,7 @@ import { createHash } from "node:crypto";
 export function buildRound1Prompt(args = {}) {
   const { context, stance, persona, ideasPerAgent, strategy } = args;
   const brief = (context && context.brief) || "";
+  const fmt = resolveIdeaFormat(context && context.ideaFormat);
   const n = Number.isFinite(ideasPerAgent) && ideasPerAgent > 0 ? ideasPerAgent : 6;
   const stanceLine = stance ? `Adopt this stance while you brainstorm:\n${stance}\n\n` : "";
   const cotLine =
@@ -72,7 +134,8 @@ export function buildRound1Prompt(args = {}) {
     cotLine +
     `Generate exactly ${n} distinct candidate ideas responding to the brief above. Favor genuine variety over ` +
     `restating the same idea in different words.\n\n` +
-    `Reply with ONLY a JSON array of ${n} objects, each shaped exactly {"text": "<the idea, 1-3 sentences>"}. ` +
+    (fmt ? fmt.rule : "") +
+    `Reply with ONLY a JSON array of ${n} objects, each shaped exactly {"text": "${fmt ? fmt.replyShape : "<the idea, 1-3 sentences>"}"}. ` +
     `No other fields, no surrounding prose, no markdown fence -- just the JSON array.`
   );
 }
@@ -97,6 +160,7 @@ export function buildRound1Prompt(args = {}) {
 export function buildRound2Prompt(args = {}) {
   const { context, stance, persona, seeds, buildOnDirective, ideasPerAgent, strategy } = args;
   const brief = (context && context.brief) || "";
+  const fmt = resolveIdeaFormat(context && context.ideaFormat);
   const n = Number.isFinite(ideasPerAgent) && ideasPerAgent > 0 ? ideasPerAgent : 6;
   const stanceLine = stance ? `Your stance:\n${stance}\n\n` : "";
   const seedList = Array.isArray(seeds) && seeds.length
@@ -121,7 +185,8 @@ export function buildRound2Prompt(args = {}) {
     `${directive}\n\n` +
     cotLine +
     `Generate exactly ${n} NEW candidate ideas.\n\n` +
-    `Reply with ONLY a JSON array of ${n} objects, each shaped exactly {"text": "<the idea, 1-3 sentences>"}. ` +
+    (fmt ? fmt.rule : "") +
+    `Reply with ONLY a JSON array of ${n} objects, each shaped exactly {"text": "${fmt ? fmt.replyShape : "<the idea, 1-3 sentences>"}"}. ` +
     `No other fields, no surrounding prose, no markdown fence -- just the JSON array.`
   );
 }
