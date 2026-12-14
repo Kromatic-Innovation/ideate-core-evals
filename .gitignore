@@ -73,6 +73,14 @@ data/si-et-al/
 *.orig
 *.rej
 
+# Study 1d stores and judging folder (issue #191): local run outputs, never
+# committed. Their location is recorded in docs/status-2026-12-14.md.
+results-study1d/
+results-study1d-smoke/
+results-study1d-shortlists/
+results-study1d-judgments/
+judging-study1d*/
+
 # evals/analysis/ sidecar (issue #46) — pinned Python venv, in-repo but never
 # committed (see sidecar/requirements.txt), and generated run outputs.
 evals/analysis/sidecar/.venv/
