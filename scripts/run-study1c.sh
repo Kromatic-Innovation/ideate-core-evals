@@ -89,7 +89,7 @@ fi
 # Keys live in 1Password, never the shell profile: generation, judging and
 # embedding legs respectively.
 : "${ANTHROPIC_API_KEY:=$(op read 'op://Infrastructure/anthropic-api-key/credential')}"
-: "${OPENAI_API_KEY:=$(op read 'op://Infrastructure/openai-api-key/credential')}"
+: "${OPENAI_API_KEY:=$(op read 'op://Agent Tools/OpenAI - evals-local/credential')}"
 : "${VOYAGE_API_KEY:=$(op read 'op://Infrastructure/voyage-api-key/credential')}"
 export ANTHROPIC_API_KEY OPENAI_API_KEY VOYAGE_API_KEY
 for v in ANTHROPIC_API_KEY OPENAI_API_KEY VOYAGE_API_KEY; do
