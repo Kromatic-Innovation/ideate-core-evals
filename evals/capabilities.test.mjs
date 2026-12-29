@@ -128,9 +128,9 @@ test("every entry marked `implemented-untested-live` resolves to a producer that
   }
 });
 
-test("the Gemini and xAI generation legs are ledgered as implemented but not yet live (#188)", () => {
+test("the Gemini and xAI generation legs are ledgered live after the Study 1d smoke and run (#188, #191)", () => {
   for (const id of ["generation-gemini-leg", "generation-xai-leg"]) {
-    assert.equal(byId.get(id).status, "implemented-untested-live", `${id} must not claim live before the Study 1d live smoke`);
+    assert.equal(byId.get(id).status, "live", `${id} ran live in Study 1d (#191) and is ledgered live`);
   }
 });
 

@@ -53,8 +53,8 @@
       "module": "./harness/provider.mjs",
       "export": "GeminiProvider",
       "probe": "provider",
-      "status": "implemented-untested-live",
-      "note": "GeminiProvider (#188): the OpenAI-compatible adapter pointed at generativelanguage.googleapis.com/v1beta/openai, key GEMINI_API_KEY, synchronous only (refuses batch mode). Hermetically tested (evals/harness/compat-providers.test.mjs); no call has been made against the live API. Flip to live after the Study 1d live smoke."
+      "status": "live",
+      "note": "GeminiProvider (#188): the OpenAI-compatible adapter pointed at generativelanguage.googleapis.com/v1beta/openai, key GEMINI_API_KEY, synchronous only (refuses batch mode). Hermetically tested (evals/harness/compat-providers.test.mjs). Live since the Study 1d smoke and full run (#191, 2026-12-11): 26 cells, no parse failures or empty pools."
     },
     {
       "id": "generation-xai-leg",
@@ -62,8 +62,8 @@
       "module": "./harness/provider.mjs",
       "export": "XAIProvider",
       "probe": "provider",
-      "status": "implemented-untested-live",
-      "note": "XAIProvider (#188): the OpenAI-compatible adapter pointed at api.x.ai/v1, key XAI_API_KEY, synchronous only (refuses batch mode). Hermetically tested (evals/harness/compat-providers.test.mjs); no call has been made against the live API. Flip to live after the Study 1d live smoke."
+      "status": "live",
+      "note": "XAIProvider (#188): the OpenAI-compatible adapter pointed at api.x.ai/v1, key XAI_API_KEY, synchronous only (refuses batch mode). Hermetically tested (evals/harness/compat-providers.test.mjs). Live since the Study 1d smoke and full run (#191, 2026-12-11): 26 cells, no parse failures or empty pools."
     }
   ]
 }

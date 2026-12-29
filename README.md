@@ -80,6 +80,8 @@ done
 
 `--max-spend 50` counts the store's total recorded spend across invocations, so the cap holds over the whole loop: once it binds, later invocations admit no new cells. It bounds generation only: `select-shortlist.mjs` and `judge-pairs.mjs` have no spend stop. If the cap halts the run, only briefs complete in both arms are analysed.
 
+**Run on 2026-12-11 (issue #191).** All 48 cells completed, for $33.74 in total across all legs. The record is in `docs/status-2026-12-14.md`. Read it before analysing the quality outcome: 113 of the 120 panel ideas in the main judged pairs came from one slot (`product-manager`, `gemini-4-carbon`), and those ideas are about twice as long as the solo ones. The comparison is therefore not a clean panel-against-solo contrast.
+
 ## Judging the packet (issue #209)
 
 Study 1d is judged head to head, blind, by a person and by four machine judges on the same pairs.
