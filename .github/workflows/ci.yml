@@ -15,6 +15,12 @@ on:
   merge_group:
     types: [checks_requested]
 
+# Applies to every job below: they only check out the repo and run tests, so
+# read access to contents is all the token needs. A job that needs more must
+# declare its own block.
+permissions:
+  contents: read
+
 jobs:
   ci:
     name: CI Required
