@@ -120,6 +120,32 @@ export function unsafeConcurrencyGroups(text) {
   return problems;
 }
 
+// Jobs with no explicit GITHUB_TOKEN `permissions:`, neither their own nor a
+// top-level block (which applies to every job). Such a job silently gets the
+// repository's default token scope.
+export function jobsWithoutPermissions(text) {
+  const lines = text.split("\n").map(stripComment).filter((l) => l.trim() !== "");
+  if (lines.some((l) => /^permissions:/.test(l))) return [];
+  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
+  if (start === -1) return [];
+  const missing = [];
+  let base = null;
+  let keyIndent = null;
+  for (const l of lines.slice(start + 1)) {
+    const indent = indentOf(l);
+    if (indent === 0) break;
+    base ??= indent;
+    if (indent === base) {
+      missing.push(l.trim().replace(/:.*$/, ""));
+      keyIndent = null;
+      continue;
+    }
+    keyIndent ??= indent;
+    if (indent === keyIndent && /^\s+permissions:/.test(l)) missing.pop();
+  }
+  return missing;
+}
+
 function workflowsProducingRequiredCheck() {
   return readdirSync(WORKFLOWS)
     .filter((f) => /\.ya?ml$/.test(f))
@@ -153,6 +179,10 @@ for (const file of workflowsProducingRequiredCheck()) {
 
   test(`${file} has no concurrency group keyed on PR-only context`, () => {
     assert.deepEqual(unsafeConcurrencyGroups(text), []);
+  });
+
+  test(`${file} gives every job explicit GITHUB_TOKEN permissions`, () => {
+    assert.deepEqual(jobsWithoutPermissions(text), []);
   });
 }
 
@@ -235,4 +265,31 @@ test("unsafeConcurrencyGroups: flags a head_ref-keyed group, accepts github.ref"
     ["github.head_ref"],
   );
   assert.deepEqual(unsafeConcurrencyGroups(SAFE_CONCURRENCY), []);
+});
+
+const JOB_LEVEL_PERMISSIONS = `on:
+  pull_request:
+jobs:
+  scoped:
+    permissions:
+      contents: read
+    steps:
+      - run: "true"
+  unscoped:
+    # permissions:
+    steps:
+      - uses: some/action@v1
+        with:
+          permissions: read
+  last:
+    steps:
+      - run: "true"
+`;
+
+test("jobsWithoutPermissions: flags jobs with no block of their own, accepts a top-level block", () => {
+  assert.deepEqual(jobsWithoutPermissions(JOB_LEVEL_PERMISSIONS), ["unscoped", "last"]);
+  assert.deepEqual(
+    jobsWithoutPermissions(`permissions:\n  contents: read\n${JOB_LEVEL_PERMISSIONS}`),
+    [],
+  );
 });
